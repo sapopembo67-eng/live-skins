@@ -116,7 +116,7 @@ async function pedir(url, op = {}, tentativas = 3) {
     } catch (e) { if (e.fatal || i + 1 >= tentativas) throw e; await esperar(700 * (i + 1)); }
   }
 }
-// Só roupas e acessórios. Corpo, cabeça e animações ficam de fora.
+// Roupas e acessórios têm preço próprio. Corpo, cabeça e animações são vendidos em pacotes (veja buscarPacotes).
 const ROUPAS = new Set([2, 8, 11, 12, 18, 19, 41, 42, 43, 44, 45, 46, 47, 64, 65, 66, 67, 68, 69, 70, 71, 72, 76, 77, 88, 89, 90]);
 const precos = new Map(), skins = new Map();
 let csrf = '';
@@ -152,6 +152,66 @@ async function buscarPrecos(ids) {
   } catch {} };
   await Promise.all([um(), um(), um(), um()]);
 }
+// ---------- pacotes: corpo, cabeça e animações ----------
+const MEMBROS = new Set([27, 28, 29, 30, 31]), CABECA = new Set([17, 79]), ANIMACOES = new Set([48, 49, 50, 51, 52, 53, 54, 55, 56]);
+const pacotesDe = new Map();
+async function pacotesDoItem(id) {
+  const g = pacotesDe.get(id);
+  if (g?.ate > Date.now()) return g.lista;
+  const lista = (await pedir(`https://catalog.roblox.com/v1/assets/${id}/bundles?limit=10`, {}, 2)).data || [];
+  guardar(pacotesDe, id, { lista, ate: Date.now() + HORA });
+  return lista;
+}
+function precoPacote(b) {
+  const c = b.collectibleItemDetail || {}, p = b.product || {};
+  const venda = c.saleStatus ? c.saleStatus === 'OnSale' : !!p.isForSale;
+  const preco = Number(c.price ?? p.priceInRobux) || 0, revenda = Number(c.lowestResalePrice) || 0;
+  if (venda) return { preco, situacao: preco ? 'VENDA' : 'GRÁTIS' };
+  return revenda ? { preco: revenda, situacao: 'VENDA' } : { preco: 0, situacao: 'FORA DE VENDA' };
+}
+async function buscarPacotes(assets) {
+  const tipo = (a) => Number(a.assetType?.id), usados = new Set(assets.map((a) => a.id)), cobertos = new Set(), achados = [];
+  const grupo = async (tipos, aceita) => {
+    for (const a of assets) {
+      if (!tipos.has(tipo(a)) || cobertos.has(a.id)) continue;
+      let lista = [];
+      try { lista = (await pacotesDoItem(a.id)).filter((b) => aceita.test(b.bundleType)); } catch {}
+      // Fica com o pacote que mais combina com o que a pessoa está usando.
+      const nota = (b) => b.items.filter((i) => i.type === 'Asset' && usados.has(i.id)).length;
+      const melhor = lista.sort((x, y) => nota(y) - nota(x) || precoPacote(x).preco - precoPacote(y).preco)[0];
+      if (!melhor) continue;
+      for (const i of melhor.items) if (i.type === 'Asset') cobertos.add(i.id);
+      achados.push(melhor);
+    }
+  };
+  await grupo(MEMBROS, /body/i);
+  await grupo(CABECA, /head/i);
+  await grupo(CABECA, /body/i);
+  await grupo(ANIMACOES, /anim/i);
+  return { achados, cobertos };
+}
+
+// ---------- modelo 3D oficial (só com a chave grátis ROBLOX_API_KEY, permissão thumbnails: read) ----------
+const CHAVE3D = (process.env.ROBLOX_API_KEY || '').trim(), modelos = new Map();
+async function cdn(h) {
+  let i = 31; for (const c of h.slice(0, 38)) i ^= c.charCodeAt(0);
+  const ordem = [...new Set([`t${i % 8}`, 'tr', ...Array.from({ length: 8 }, (_, n) => `t${n}`)])];
+  for (const s of ordem) { const x = await fetch(`https://${s}.rbxcdn.com/${h}`, { signal: AbortSignal.timeout(9000) }).catch(() => null); if (x?.ok) return x; }
+  throw new Error('arquivo 3D');
+}
+async function buscarModelo(id) {
+  for (let i = 0; i < 8; i++) {
+    const d = await pedir(`https://thumbnails.roblox.com/v1/users/avatar-3d?userId=${id}`, { headers: { 'x-api-key': CHAVE3D } }, 1);
+    if (d.state === 'Completed') {
+      const m = await pedir(d.imageUrl), [obj, mtl] = await Promise.all([m.obj, m.mtl].map(async (h) => (await cdn(h)).text()));
+      return { obj, mtl, camera: m.camera, aabb: m.aabb };
+    }
+    if (d.state !== 'Pending') throw new Error('3D ' + d.state);
+    await esperar(900);
+  }
+  throw new Error('3D demorou');
+}
+
 async function foto(url) {
   for (let i = 0; i < 6; i++) {
     const d = (await pedir(url)).data?.[0];
@@ -180,14 +240,21 @@ async function montarSkin(nick) {
   ]);
   if (!corpo) throw new Error('sem imagem');
   const roupas = (av.assets || []).filter((a) => ROUPAS.has(Number(a.assetType?.id)));
-  const ids = [...new Set(roupas.map((a) => a.id))], fotos = new Map();
-  await Promise.all([buscarPrecos(ids), ids.length ? pedir(`${T}assets?assetIds=${ids.join(',')}&size=150x150&format=Png`)
+  let ids = [...new Set(roupas.map((a) => a.id))];
+  const fotos = new Map();
+  const [{ achados, cobertos }] = await Promise.all([buscarPacotes(av.assets || []), buscarPrecos(ids), ids.length ? pedir(`${T}assets?assetIds=${ids.join(',')}&size=150x150&format=Png`)
     .then((r) => { for (const d of r.data || []) if (d.imageUrl) fotos.set(d.targetId, d.imageUrl); }).catch(() => {}) : 0]);
+  // Peça que só existe dentro do pacote já está contada no preço dele.
+  ids = ids.filter((id) => !(cobertos.has(id) && precos.get(id)?.situacao !== 'VENDA'));
+  const fp = new Map(achados.length ? await pedir(`${T}bundles/thumbnails?bundleIds=${achados.map((b) => b.id).join(',')}&size=150x150&format=Png&isCircular=false`)
+    .then((r) => (r.data || []).map((d) => [d.targetId, d.imageUrl]), () => []) : []);
+  const pacotes = achados.map((b) => ({ id: b.id, nome: b.name, ...precoPacote(b), img: fp.get(b.id) || '' }));
   const itens = ids.map((id) => {
     const p = precos.get(id) || { preco: 0, situacao: '?' };
     return { id, nome: p.nome || roupas.find((a) => a.id === id).name, preco: p.preco, situacao: p.situacao, img: fotos.get(id) || '' };
   });
-  return { id: u.id, nick: u.name, corpo, rosto, itens, total: itens.reduce((s, i) => s + i.preco, 0) };
+  itens.unshift(...pacotes);
+  return { id: u.id, nick: u.name, corpo, rosto, itens, tem3d: !!CHAVE3D, total: itens.reduce((s, i) => s + i.preco, 0) };
 }
 
 // ---------- TikTok ----------
@@ -285,6 +352,28 @@ http.createServer(async (req, res) => {
     if (!/^\w{3,20}$/.test(q('nick'))) return json({ erro: 'nick' });
     if (++usos > 90) return json({ erro: 'cheio' }, 429);
     try { return json(await buscarSkin(q('nick'))); } catch (e) { console.log('Roblox falhou:', q('nick'), e.message); return json({ erro: 'roblox' }); }
+  }
+  // Repassa imagens do Roblox para o desenho 3D poder ler os pixels.
+  if (url.pathname === '/api/img') {
+    try {
+      const h = q('h'); let x;
+      if (/^[\w-]{20,200}$/.test(h)) x = await cdn(h);
+      else {
+        const u = new URL(q('u'));
+        if (u.protocol !== 'https:' || u.port || !u.hostname.endsWith('.rbxcdn.com')) return json({ erro: 'dados' }, 400);
+        x = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(9000) });
+      }
+      const t = x.headers.get('content-type') || '', b = Buffer.from(await x.arrayBuffer());
+      if (!x.ok || b.length > 8e6 || /html|svg|script/i.test(t)) return json({ erro: 'imagem' }, 502);
+      res.writeHead(200, { 'content-type': 'image/png', 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=3600' }); return res.end(b);
+    } catch { return json({ erro: 'imagem' }, 502); }
+  }
+  if (url.pathname === '/api/modelo') {
+    const id = q('id'); if (!CHAVE3D || !/^\d{1,15}$/.test(id)) return json({ erro: 'dados' }, 400);
+    if (++usos > 90) return json({ erro: 'cheio' }, 429);
+    let g = modelos.get(id);
+    if (!(g?.ate > Date.now())) { if (modelos.size > 30) modelos.clear(); g = { ate: Date.now() + 3e5, p: buscarModelo(id) }; modelos.set(id, g); g.p.catch(() => modelos.delete(id)); }
+    try { return json(await g.p); } catch (e) { console.log('3D falhou:', e.message); return json({ erro: '3d' }, 502); }
   }
   if (url.pathname !== '/api/jogo') return json({ erro: 'nao encontrado' }, 404);
   const tiktok = q('tiktok').toLowerCase(), sala = q('sala');
