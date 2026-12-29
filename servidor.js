@@ -109,7 +109,7 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 // Respeita o limite do Roblox: se um endereço pede calma, ninguém insiste nele até passar o tempo.
 const calma = new Map();
 async function pedir(url, op = {}, tentativas = 3) {
-  const lugar = new URL(url).host;
+  const lugar = new URL(url).host + new URL(url).pathname.replace(/\d+/g, 'N');
   for (let i = 0; ; i++) {
     let espera = 700 * (i + 1);
     try {
@@ -139,7 +139,7 @@ function lerPreco(d) {
   else if (d.isOffSale || /off ?sale|no resellers/i.test(d.priceStatus || '')) situacao = limitado ? 'LIMITADO' : 'FORA DE VENDA';
   else if (Number(d.price) > 0) { preco = Number(d.price); situacao = 'VENDA'; }
   else if (d.price === 0) situacao = 'GRÁTIS';
-  return { nome: d.name, preco, situacao, ate: Date.now() + HORA };
+  return { nome: d.name, tipo: d.assetType, preco, situacao, ate: Date.now() + HORA };
 }
 async function buscarPrecos(ids) {
   let faltam = ids.filter((id) => !(precos.get(id)?.ate > Date.now()));
@@ -198,39 +198,6 @@ async function buscarPacotes(assets) {
   return { achados, cobertos };
 }
 
-// ---------- modelo 3D oficial (só com a chave grátis ROBLOX_API_KEY, permissão thumbnails: read) ----------
-const CHAVE3D = (process.env.ROBLOX_API_KEY || '').trim(), modelos = new Map();
-async function cdn(h) {
-  let i = 31; for (const c of h.slice(0, 38)) i ^= c.charCodeAt(0);
-  const ordem = [...new Set([`t${i % 8}`, 'tr', ...Array.from({ length: 8 }, (_, n) => `t${n}`)])];
-  for (const s of ordem) { const x = await fetch(`https://${s}.rbxcdn.com/${h}`, { signal: AbortSignal.timeout(9000) }).catch(() => null); if (x?.ok) return x; }
-  throw new Error('arquivo 3D');
-}
-async function pedir3d(id) {
-  const motivos = [];
-  for (const base of ['https://thumbnails.roblox.com', 'https://apis.roblox.com/legacy-thumbnails']) {
-    const x = await fetch(`${base}/v1/users/avatar-3d?userId=${id}`, { headers: { 'x-api-key': CHAVE3D, accept: 'application/json' }, signal: AbortSignal.timeout(9000) }).catch((e) => ({ status: 0, text: async () => e.name }));
-    const t = (await x.text()).split(CHAVE3D).join('***');
-    let d; try { d = JSON.parse(t); } catch {}
-    if (x.ok && d?.state) return d;
-    motivos.push(`${new URL(base).host} ${x.status} ${d?.errors?.[0]?.message || d?.message || t.slice(0, 80)}`);
-  }
-  throw new Error(motivos.join(' | '));
-}
-async function buscarModelo(id) {
-  for (let i = 0; i < 8; i++) {
-    const d = await pedir3d(id);
-    if (d.state === 'Completed') {
-      let m; try { m = await pedir(d.imageUrl); } catch (e) { throw new Error('lista de arquivos: ' + e.message); }
-      const [obj, mtl] = await Promise.all([m.obj, m.mtl].map(async (h) => (await cdn(h)).text()));
-      return { obj, mtl, camera: m.camera, aabb: m.aabb };
-    }
-    if (d.state !== 'Pending') throw new Error('estado ' + d.state);
-    await esperar(900);
-  }
-  throw new Error('demorou');
-}
-
 async function foto(url) {
   for (let i = 0; i < 6; i++) {
     const d = (await pedir(url)).data?.[0];
@@ -264,13 +231,13 @@ async function acharNick(nick) {
   if (u) guardar(nicks, k, { id: u.id, name: u.name });
   return u;
 }
-// Com a chave do Roblox a consulta sai em nome do dono; se ela for recusada, usa a consulta pública.
-let chaveRuimAte = 0;
+// Lista completa do que a pessoa usa; se ela estiver limitada, usa a lista simples e descobre os tipos na loja.
 async function verAvatar(id) {
-  const url = `https://avatar.roblox.com/v1/users/${id}/avatar`;
-  if (CHAVE3D && Date.now() > chaveRuimAte) try { return await pedir(url, { headers: { 'x-api-key': CHAVE3D } }, 1); }
-  catch (e) { if (/ 40[13]$/.test(e.message)) chaveRuimAte = Date.now() + 6e5; else throw e; }
-  return pedir(url);
+  try { return await pedir(`https://avatar.roblox.com/v1/users/${id}/avatar`, {}, 2); } catch (e) { console.log('Lista completa:', e.message); }
+  const ids = (await pedir(`https://avatar.roblox.com/v1/users/${id}/currently-wearing`, {}, 2)).assetIds || [];
+  await buscarPrecos(ids);
+  if (ids.length && !ids.some((n) => precos.get(n)?.tipo)) throw new Error('loja sem resposta');
+  return { assets: ids.map((n) => ({ id: n, name: precos.get(n)?.nome || 'Item', assetType: { id: precos.get(n)?.tipo || 8 } })) };
 }
 async function montarSkin(nick) {
   const u = await acharNick(nick);
@@ -282,7 +249,7 @@ async function montarSkin(nick) {
     foto(`${T}users/avatar-headshot?userIds=${u.id}&size=150x150&format=Png&isCircular=false`).catch(() => ''),
   ]);
   if (!corpo) throw new Error('sem imagem');
-  if (!av) return { id: u.id, nick: u.name, corpo, rosto, itens: [], tem3d: !!CHAVE3D, total: 0, semPreco: true };
+  if (!av) return { id: u.id, nick: u.name, corpo, rosto, itens: [], total: 0, semPreco: true };
   const roupas = (av.assets || []).filter((a) => ROUPAS.has(Number(a.assetType?.id)));
   let ids = [...new Set(roupas.map((a) => a.id))];
   const fotos = new Map();
@@ -298,7 +265,7 @@ async function montarSkin(nick) {
     return { id, nome: p.nome || roupas.find((a) => a.id === id).name, preco: p.preco, situacao: p.situacao, img: fotos.get(id) || '' };
   });
   itens.unshift(...pacotes);
-  return { id: u.id, nick: u.name, corpo, rosto, itens, tem3d: !!CHAVE3D, total: itens.reduce((s, i) => s + i.preco, 0) };
+  return { id: u.id, nick: u.name, corpo, rosto, itens, total: itens.reduce((s, i) => s + i.preco, 0) };
 }
 
 // ---------- TikTok ----------
@@ -400,24 +367,13 @@ http.createServer(async (req, res) => {
   // Repassa imagens do Roblox para o desenho 3D poder ler os pixels.
   if (url.pathname === '/api/img') {
     try {
-      const h = q('h'); let x;
-      if (/^[\w-]{20,200}$/.test(h)) x = await cdn(h);
-      else {
-        const u = new URL(q('u'));
-        if (u.protocol !== 'https:' || u.port || !u.hostname.endsWith('.rbxcdn.com')) return json({ erro: 'dados' }, 400);
-        x = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(9000) });
-      }
+      const u = new URL(q('u'));
+      if (u.protocol !== 'https:' || u.port || !u.hostname.endsWith('.rbxcdn.com')) return json({ erro: 'dados' }, 400);
+      const x = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(9000) });
       const t = x.headers.get('content-type') || '', b = Buffer.from(await x.arrayBuffer());
       if (!x.ok || b.length > 8e6 || /html|svg|script/i.test(t)) return json({ erro: 'imagem' }, 502);
       res.writeHead(200, { 'content-type': 'image/png', 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=3600' }); return res.end(b);
     } catch { return json({ erro: 'imagem' }, 502); }
-  }
-  if (url.pathname === '/api/modelo') {
-    const id = q('id'); if (!CHAVE3D || !/^\d{1,15}$/.test(id)) return json({ erro: 'dados' }, 400);
-    if (++usos > 90) return json({ erro: 'cheio' }, 429);
-    let g = modelos.get(id);
-    if (!(g?.ate > Date.now())) { if (modelos.size > 30) modelos.clear(); g = { ate: Date.now() + 3e5, p: buscarModelo(id) }; modelos.set(id, g); g.p.catch(() => modelos.delete(id)); }
-    try { return json(await g.p); } catch (e) { const motivo3d = String(e.message).split(CHAVE3D).join('***').slice(0, 400); console.log('3D falhou:', motivo3d); return json({ erro: '3d', motivo: motivo3d }, 502); }
   }
   if (url.pathname !== '/api/jogo') return json({ erro: 'nao encontrado' }, 404);
   const tiktok = q('tiktok').toLowerCase(), sala = q('sala');

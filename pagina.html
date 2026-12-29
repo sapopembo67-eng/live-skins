@@ -75,8 +75,8 @@ if(gl){const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compi
 gl.attachShader(prog,sh(gl.VERTEX_SHADER,'attribute vec3 p,n;attribute vec2 t;uniform vec2 r;varying vec3 N;varying vec2 T;void main(){vec3 q=vec3(p.x*r.x+p.z*r.y,p.y,p.z*r.x-p.x*r.y);N=vec3(n.x*r.x+n.z*r.y,n.y,n.z*r.x-n.x*r.y);T=t;float y=q.y-.93-q.z*.07;gl_Position=vec4(q.x,y,-q.z*.4,1.-q.z*.1);}'));
 gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 N;varying vec2 T;uniform sampler2D s;uniform vec4 c;uniform float k,f;void main(){vec4 a=mix(c,texture2D(s,T),k);if(f>.5){if(a.a<.02)discard;gl_FragColor=a;return;}if(a.a<.5)discard;vec3 m=normalize(N);if(!gl_FrontFacing)m=-m;float l=.72+.3*max(0.,dot(m,normalize(vec3(-.45,.6,.75))))+.1*m.y;gl_FragColor=vec4(a.rgb*l*vec3(1.03,1.,.96),1.);}'));
 for(const [i,a] of ['p','n','t'].entries())gl.bindAttribLocation(prog,i,a);gl.linkProgram(prog);uni=n=>gl.getUniformLocation(prog,n);uni={r:uni('r'),c:uni('c'),k:uni('k'),f:uni('f')}}
-// Gira sempre. Com a imagem, passa rápido pelo perfil, porque ela não tem lateral.
-const volta=v=>{const a=v*.75;if(!boneco.foto)return a;const h=a/Math.PI,k=Math.round(h),f=(h-k)*2;return Math.PI*(k+(.4*f+.6*f*f*f)/2)};
+// Volta completa, devagar (uns 8 segundos), passando um pouco mais rápido quando está de lado.
+const volta=v=>{const h=v*.25,k=Math.round(h),f=(h-k)*2;return Math.PI*(k+(.6*f+.4*f*f*f)/2)};
 function girar(b,a){if(!gl){const g=tela3.getContext('2d'),c=Math.cos(a),h=1.5*450,w=Math.min(h*b.im.naturalWidth/b.im.naturalHeight,640);g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,900,900);g.translate(450,868);g.scale(c||.01,1);g.drawImage(b.im,-w/2,-h,w,h);return}gl.viewport(0,0,900,900);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.useProgram(prog);a+=b.frente;gl.uniform1f(uni.f,b.foto?1:0);gl.uniform2f(uni.r,Math.cos(a),Math.sin(a));
 for(const m of b.partes){gl.bindBuffer(gl.ARRAY_BUFFER,m.buf);[[0,3,0],[1,3,12],[2,2,24]].forEach(([i,n,o])=>{gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,gl.FLOAT,false,32,o)});gl.uniform4fv(uni.c,m.cor||[1,1,1,1]);gl.uniform1f(uni.k,m.tex?1:0);if(m.tex)gl.bindTexture(gl.TEXTURE_2D,m.tex);gl.drawArrays(gl.TRIANGLES,0,m.n)}}
 function textura(i){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,i);for(const [a,b] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,a,b);return t}
@@ -84,17 +84,10 @@ function textura(i){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);g
 function pronto(listas,frente=0){let a=[1e9,1e9,1e9],b=[-1e9,-1e9,-1e9];for(const {v} of listas)for(let i=0;i<v.length;i+=8)for(let k=0;k<3;k++){a[k]=Math.min(a[k],v[i+k]);b[k]=Math.max(b[k],v[i+k])}
 const larg=Math.hypot(b[0]-a[0],b[2]-a[2]),e=Math.min(1.5/(b[1]-a[1]),1.35/larg),c=[(a[0]+b[0])/2,a[1],(a[2]+b[2])/2];
 return{frente,partes:listas.filter(l=>l.v.length).map(({v,tex,cor})=>{const f=new Float32Array(v);for(let i=0;i<f.length;i+=8)for(let k=0;k<3;k++)f[i+k]=(f[i+k]-c[k])*e;const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,f,gl.STATIC_DRAW);return{buf,n:f.length/8,tex,cor}})}}
-// Sem o modelo oficial: usa a imagem do Roblox como ela é, sem deformar, só cortando as sobras em volta.
+// Usa a imagem do Roblox como ela é, sem deformar, só cortando as sobras em volta.
 function imagem(im){if(!gl)return{foto:true,im,partes:[],frente:0};const n=180,c=document.createElement('canvas');c.width=c.height=n;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,n,n);const px=g.getImageData(0,0,n,n).data;let a=n,b=n,e=-1,d=-1;
 for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(px[(y*n+x)*4+3]>40){a=Math.min(a,x);e=Math.max(e,x);b=Math.min(b,y);d=Math.max(d,y)}if(e<0)throw 0;a=Math.max(0,a-1);b=Math.max(0,b-1);e=Math.min(n,e+2);d=Math.min(n,d+2);
 const P=(x,y)=>[x,n-y,0,0,0,1,x/n,1-y/n];return Object.assign(pronto([{v:[...P(a,b),...P(a,d),...P(e,b),...P(e,b),...P(a,d),...P(e,d)],tex:textura(im)}]),{foto:true})}
-async function oficial(id){const c=new AbortController,rl=setTimeout(()=>c.abort(),12000);let m;try{const r=await fetch('/api/modelo?id='+id,{signal:c.signal});m=await r.json();if(!r.ok||m.erro)throw 0}finally{clearTimeout(rl)}
-const M={};let a;for(const l of m.mtl.split('\n')){const [k,...r]=l.trim().split(/\s+/);if(k=='newmtl')M[r.join(' ')]=a={cor:[1,1,1,1]};else if(a&&k=='Kd')a.cor=[+r[0],+r[1],+r[2],1];else if(a&&k=='map_Kd')a.mapa=r[r.length-1]}
-const V=[],T=[],N=[],G={};let g=G['']=[];const at=(L,i,n)=>{const k=i<0?L.length/n+ +i:i-1;return L.slice(k*n,k*n+n)};
-for(const l of m.obj.split('\n')){const r=l.trim().split(/\s+/);if(r[0]=='v')V.push(+r[1],+r[2],+r[3]);else if(r[0]=='vt')T.push(+r[1],+r[2]);else if(r[0]=='vn')N.push(+r[1],+r[2],+r[3]);else if(r[0]=='usemtl'){const k=r.slice(1).join(' ');g=G[k]=G[k]||[]}
-else if(r[0]=='f')for(let i=2;i<r.length-1;i++)for(const w of [r[1],r[i],r[i+1]]){const [p,t,n]=w.split('/');g.push(...at(V,p,3),...(n?at(N,n,3):[0,0,1]),...(t?at(T,t,2):[0,0]))}}
-const L=[];await Promise.all(Object.entries(G).map(async([k,v])=>{if(!v.length)return;const a=M[k]||{};let tex;if(a.mapa)tex=textura(await carregar('/api/img?h='+encodeURIComponent(a.mapa)));L.push({v,tex,cor:a.cor})}));
-const o=m.camera?.position,q=m.aabb,X=v=>+(v?.x??v?.[0]??0),Zz=v=>+(v?.z??v?.[2]??0);const fr=o?-Math.atan2(X(o)-(X(q?.min)+X(q?.max))/2,Zz(o)-(Zz(q?.min)+Zz(q?.max))/2):0;return pronto(L,fr)}
 let antes=0;function quadro(t){t/=1000;const dt=Math.min(.05,t-antes);antes=t;const k=1-Math.exp(-dt*4);zoom+=(zAlvo-zoom)*k;escuro+=(eAlvo-escuro)*k*1.6;tremor*=Math.exp(-dt*6);
 x.save();const cx=W/2,cy=oy+S*.5;x.translate(cx+(Math.random()-.5)*tremor*S*.05,cy+(Math.random()-.5)*tremor*S*.05);x.scale(zoom,zoom);x.translate(-cx,-cy-(zoom-1)*-S*.1);x.drawImage(fundo,0,0,W,H);
 if(escuro>.01){x.fillStyle=`rgba(12,8,4,${escuro*.72})`;x.fillRect(-W,-H,W*3,H*3)}
@@ -114,7 +107,7 @@ let ta;function aviso(t){$('cm').textContent=t;clearTimeout(ta);ta=setTimeout(()
 const carregar=u=>new Promise((ok,no)=>{const i=new Image;i.onload=()=>ok(i);i.onerror=no;i.src=u;setTimeout(no,12000)});
 const skin=async n=>{const r=await fetch('/api/skin?nick='+encodeURIComponent(n));return r.json()};
 async function mostrar(e){const pago=e.tipo!='normal';let d=null,nick=e.roblox,padrao=false;
-try{if(nick)d=await skin(nick);if(!d||d.erro){if(nick)aviso(d.erro=='nick'?'Nick não encontrado: '+nick:'O Roblox não respondeu: '+nick);if(!pago)return;padrao=true;d=await skin('Roblox')}if(d.erro)return;var nova;if(d.tem3d&&gl)try{nova=await oficial(d.id)}catch{}if(!nova)nova=imagem(await carregar('/api/img?u='+encodeURIComponent(d.corpo)))}catch{aviso('Não consegui abrir a skin');return}
+try{if(nick)d=await skin(nick);if(!d||d.erro){if(nick)aviso(d.erro=='nick'?'Nick não encontrado: '+nick:'O Roblox não respondeu: '+nick);if(!pago)return;padrao=true;d=await skin('Roblox')}if(d.erro)return;var nova=imagem(await carregar('/api/img?u='+encodeURIComponent(d.corpo)))}catch{aviso('Não consegui abrir a skin');return}
 const m=++vez;atual=true;ocupado=true;limpar();$('it').replaceChildren();tela=alvo=0;$('tt').textContent='0 ROBUX';$('ul').textContent='';$('nm').textContent=e.nome;$('nk').textContent=padrao?'ESPECTADOR DO TIKTOK':d.nick.toUpperCase();
 $('ft').src=d.rosto||d.corpo;$('ft').style.borderColor=pago?'#ffc440':'#fff';
 if(e.tipo=='vip'){$('fi').style.visibility='hidden';titulo(e.nome,'ENTRADA VIP');eAlvo=1;zAlvo=1.12;nota(1400,.5,'triangle',.12,200);await esp(1500);if(m!=vez)return}
