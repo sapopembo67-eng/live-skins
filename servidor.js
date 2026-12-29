@@ -244,7 +244,11 @@ const nicks = new Map(), ultimas = new Map();
 async function buscarSkin(nick) {
   const k = nick.toLowerCase(), g = skins.get(k);
   if (g && g.ate > Date.now()) return g.dados;
-  const dados = montarSkin(nick).then((d) => { if (!d.erro) guardar(ultimas, k, d); return d; }, (e) => {
+  const dados = montarSkin(nick).then((d) => { 
+    if (d.semPreco) { skins.delete(k); return ultimas.get(k) || d; }
+    if (!d.erro) guardar(ultimas, k, d);
+    return d;
+  }, (e) => {
     skins.delete(k); console.log('Roblox falhou:', nick, e.message);
     // Melhor mostrar a última versão conhecida do que nada.
     if (ultimas.has(k)) return ultimas.get(k);
@@ -260,16 +264,25 @@ async function acharNick(nick) {
   if (u) guardar(nicks, k, { id: u.id, name: u.name });
   return u;
 }
+// Com a chave do Roblox a consulta sai em nome do dono; se ela for recusada, usa a consulta pública.
+let chaveRuimAte = 0;
+async function verAvatar(id) {
+  const url = `https://avatar.roblox.com/v1/users/${id}/avatar`;
+  if (CHAVE3D && Date.now() > chaveRuimAte) try { return await pedir(url, { headers: { 'x-api-key': CHAVE3D } }, 1); }
+  catch (e) { if (/ 40[13]$/.test(e.message)) chaveRuimAte = Date.now() + 6e5; else throw e; }
+  return pedir(url);
+}
 async function montarSkin(nick) {
   const u = await acharNick(nick);
   if (!u) return { erro: 'nick' };
   const T = 'https://thumbnails.roblox.com/v1/';
   const [av, corpo, rosto] = await Promise.all([
-    pedir(`https://avatar.roblox.com/v1/users/${u.id}/avatar`),
+    verAvatar(u.id).catch((e) => { console.log('Sem preços:', e.message); return null; }),
     foto(`${T}users/avatar?userIds=${u.id}&size=720x720&format=Png&isCircular=false`),
     foto(`${T}users/avatar-headshot?userIds=${u.id}&size=150x150&format=Png&isCircular=false`).catch(() => ''),
   ]);
   if (!corpo) throw new Error('sem imagem');
+  if (!av) return { id: u.id, nick: u.name, corpo, rosto, itens: [], tem3d: !!CHAVE3D, total: 0, semPreco: true };
   const roupas = (av.assets || []).filter((a) => ROUPAS.has(Number(a.assetType?.id)));
   let ids = [...new Set(roupas.map((a) => a.id))];
   const fotos = new Map();
