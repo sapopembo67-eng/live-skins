@@ -199,17 +199,29 @@ async function cdn(h) {
   for (const s of ordem) { const x = await fetch(`https://${s}.rbxcdn.com/${h}`, { signal: AbortSignal.timeout(9000) }).catch(() => null); if (x?.ok) return x; }
   throw new Error('arquivo 3D');
 }
+async function pedir3d(id) {
+  const motivos = [];
+  for (const base of ['https://thumbnails.roblox.com', 'https://apis.roblox.com/legacy-thumbnails']) {
+    const x = await fetch(`${base}/v1/users/avatar-3d?userId=${id}`, { headers: { 'x-api-key': CHAVE3D, accept: 'application/json' }, signal: AbortSignal.timeout(9000) }).catch((e) => ({ status: 0, text: async () => e.name }));
+    const t = (await x.text()).split(CHAVE3D).join('***');
+    let d; try { d = JSON.parse(t); } catch {}
+    if (x.ok && d?.state) return d;
+    motivos.push(`${new URL(base).host} ${x.status} ${d?.errors?.[0]?.message || d?.message || t.slice(0, 80)}`);
+  }
+  throw new Error(motivos.join(' | '));
+}
 async function buscarModelo(id) {
   for (let i = 0; i < 8; i++) {
-    const d = await pedir(`https://thumbnails.roblox.com/v1/users/avatar-3d?userId=${id}`, { headers: { 'x-api-key': CHAVE3D } }, 1);
+    const d = await pedir3d(id);
     if (d.state === 'Completed') {
-      const m = await pedir(d.imageUrl), [obj, mtl] = await Promise.all([m.obj, m.mtl].map(async (h) => (await cdn(h)).text()));
+      let m; try { m = await pedir(d.imageUrl); } catch (e) { throw new Error('lista de arquivos: ' + e.message); }
+      const [obj, mtl] = await Promise.all([m.obj, m.mtl].map(async (h) => (await cdn(h)).text()));
       return { obj, mtl, camera: m.camera, aabb: m.aabb };
     }
-    if (d.state !== 'Pending') throw new Error('3D ' + d.state);
+    if (d.state !== 'Pending') throw new Error('estado ' + d.state);
     await esperar(900);
   }
-  throw new Error('3D demorou');
+  throw new Error('demorou');
 }
 
 async function foto(url) {
@@ -373,7 +385,7 @@ http.createServer(async (req, res) => {
     if (++usos > 90) return json({ erro: 'cheio' }, 429);
     let g = modelos.get(id);
     if (!(g?.ate > Date.now())) { if (modelos.size > 30) modelos.clear(); g = { ate: Date.now() + 3e5, p: buscarModelo(id) }; modelos.set(id, g); g.p.catch(() => modelos.delete(id)); }
-    try { return json(await g.p); } catch (e) { console.log('3D falhou:', e.message); return json({ erro: '3d' }, 502); }
+    try { return json(await g.p); } catch (e) { const motivo3d = String(e.message).split(CHAVE3D).join('***').slice(0, 400); console.log('3D falhou:', motivo3d); return json({ erro: '3d', motivo: motivo3d }, 502); }
   }
   if (url.pathname !== '/api/jogo') return json({ erro: 'nao encontrado' }, 404);
   const tiktok = q('tiktok').toLowerCase(), sala = q('sala');
