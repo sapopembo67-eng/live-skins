@@ -353,6 +353,23 @@ class Sala {
 }
 setInterval(() => { for (const [k, s] of salas) if (Date.now() - s.visto > 600000) { s.fechar(); salas.delete(k); } }, 30000).unref();
 
+// Adianta os preços de quem está na fila, uma skin por vez e com calma, para não estourar o limite do Roblox.
+let adiantando = false;
+setInterval(async () => {
+  if (adiantando) return;
+  adiantando = true;
+  try {
+    const pronta = (n) => ultimas.has(n.toLowerCase()) && skins.has(n.toLowerCase());
+    for (const s of salas.values()) {
+      const e = s.fila.itens.slice(0, 12).find((x) => x.roblox && !pronta(x.roblox) && (x.tentativas || 0) < 6);
+      if (!e) continue;
+      e.tentativas = (e.tentativas || 0) + 1;
+      const d = await buscarSkin(e.roblox).catch(() => null);
+      if (d?.erro === 'nick') e.tentativas = 9;
+    }
+  } finally { adiantando = false; }
+}, 3000).unref();
+
 // ---------- página e pedidos ----------
 let usos = 0; setInterval(() => { usos = 0; }, 60000).unref();
 http.createServer(async (req, res) => {
