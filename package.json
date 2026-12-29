@@ -1,0 +1,9 @@
+{
+  "name": "live-skins",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node servidor.js" },
+  "dependencies": { "tiktok-live-connector": "^2.4.4" }
+}

@@ -1,0 +1,251 @@
+// AVALIADOR DE SKINS: lê a live do TikTok, busca a skin e os preços no Roblox e entrega a página. Não usa senha.
+import http from 'node:http';
+import fs from 'node:fs';
+
+const porta = process.env.PORT || 3000;
+const pagina = fs.readFileSync(new URL('./pagina.html', import.meta.url));
+
+// ---------- O QUE CADA PRESENTE FAZ: rosa, vip, capa, ouro, kick ou nada ----------
+const CONFIG = {
+  esperaParaVoltarSegundos: 60, maximoNaFila: 100,
+  presentes: [
+    { nome: 'Rosa', id: 5655, apelidos: ['rose'], acao: 'rosa' },
+    { nome: 'Rosa grande', id: 8913, apelidos: ['rosa'], acao: 'vip' },
+    { nome: 'Perfume', id: 5658, apelidos: ['perfume'], acao: 'capa' },
+    { nome: 'Rosquinha', id: 5879, apelidos: ['doughnut', 'donut', 'rosquinha'], acao: 'ouro' },
+    { nome: 'Coração com os dedos', id: 5487, apelidos: ['finger heart', 'coracao com os dedos', 'coracao de dedos'], acao: 'kick' },
+  ],
+};
+
+// ---------- fila ----------
+const ACOES = {
+  rosa: { titulo: 'FURA FILA', rank: 1 },
+  vip: { titulo: 'VIP', rank: 2 },
+  capa: { titulo: 'CAPA DE REVISTA', rank: 3 },
+  ouro: { titulo: 'FOTO DE OURO', rank: 4 },
+  kick: { titulo: 'EXPULSAR', rank: 0 },
+  nada: { titulo: 'Não faz nada', rank: 0 },
+};
+// Palavras comuns do chat que também são nicks válidos no Roblox.
+const COMUNS = new Set(('oii oie ola opa eai sim nao não vai top lol mds pfv eu quero meu minha skin nick roblox live bom boa dia noite tarde ' +
+  'linda lindo legal amei kkk obrigado obrigada valeu salve hello hey yes please pls rosa rose robux avalia avaliar vez agora proximo').split(' '));
+
+const normal = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+function lerNick(texto) {
+  let t = String(texto ?? '').trim();
+  const comando = t.match(/^!\s*(?:nick|skin)\s+(\S+)$/i);
+  if (comando) t = comando[1];
+  t = t.replace(/^@/, '');
+  if (!/^[A-Za-z0-9][A-Za-z0-9_]{1,18}[A-Za-z0-9]$/.test(t)) return null;
+  if ((t.match(/_/g) || []).length > 1) return null;
+  if (!comando && (COMUNS.has(t.toLowerCase()) || /^(k+|(ha)+h?|(rs)+|\d{1,3})$/i.test(t))) return null;
+  return t;
+}
+
+class Fila {
+  constructor(config, agora = () => Date.now()) {
+    this.config = config; this.agora = agora;
+    this.itens = []; this.efeitos = []; this.nicks = new Map(); this.ultimaVez = new Map();
+    this.combos = new Map(); this.recebidos = []; this.seq = 0; this.pausada = false;
+  }
+  comentario(usuario, nome, texto) {
+    const nick = lerNick(texto);
+    if (!nick || !usuario) return null;
+    this.nicks.set(usuario, nick);
+    const minhas = this.itens.filter((e) => e.usuario === usuario);
+    if (minhas.length) { for (const e of minhas) e.roblox = nick; return minhas[0]; }
+    const antes = this.ultimaVez.get(usuario);
+    if (antes && this.agora() - antes < this.config.esperaParaVoltarSegundos * 1000) return null;
+    if (this.itens.length >= this.config.maximoNaFila) return null;
+    return this.entrar(usuario, nome, nick, 'normal');
+  }
+  entrar(usuario, nome, roblox, tipo) {
+    const e = { id: ++this.seq, usuario, nome: nome || usuario, roblox: roblox || null, tipo,
+      rank: ACOES[tipo]?.rank ?? 0, quando: this.agora() };
+    this.itens.push(e); this.ordenar(); return e;
+  }
+  ordenar() { this.itens.sort((a, b) => b.rank - a.rank || a.id - b.id); }
+  acharPresente(id, nome) {
+    const n = normal(nome), lista = this.config.presentes;
+    return lista.find((p) => p.id && Number(p.id) === Number(id)) ||
+      lista.find((p) => n && (p.apelidos || []).some((a) => normal(a) === n)) || null;
+  }
+  // Cada combo de presentes conta uma vez, logo no primeiro envio.
+  presente({ usuario, nome, id, presente, tipoPresente, fim, quantidade }) {
+    const chave = usuario + ':' + (id ?? presente), agora = this.agora();
+    if (Number(tipoPresente) === 1) {
+      const ultimo = this.combos.get(chave);
+      const emCombo = ultimo && agora - ultimo < 15000;
+      if (fim) this.combos.delete(chave); else this.combos.set(chave, agora);
+      if (emCombo) return null;
+    }
+    const p = this.acharPresente(id, presente);
+    this.recebidos.unshift({ id: id ?? null, presente: presente || '', de: nome || usuario, quantidade: quantidade || 1, acao: p?.acao || null });
+    this.recebidos.length = Math.min(this.recebidos.length, 15);
+    if (!p || p.acao === 'nada') return null;
+    return this.acionar(p.acao, usuario, nome);
+  }
+  acionar(acao, usuario, nome) {
+    if (acao === 'kick') { this.efeitos.push({ tipo: 'kick', por: nome || usuario }); return { tipo: 'kick' }; }
+    const gratis = this.itens.find((e) => e.usuario === usuario && e.tipo === 'normal');
+    if (gratis) { gratis.tipo = acao; gratis.rank = ACOES[acao].rank; this.ordenar(); return gratis; }
+    return this.entrar(usuario, nome, this.nicks.get(usuario), acao);
+  }
+  proximo() {
+    if (this.pausada) return null;
+    // Quem mandou presente sem dizer o nick tem 20 s para comentar; depois entra com boneco padrão.
+    const i = this.itens.findIndex((e) => e.roblox || this.agora() - e.quando > 20000);
+    if (i < 0) return null;
+    const [e] = this.itens.splice(i, 1);
+    this.ultimaVez.set(e.usuario, this.agora());
+    return e;
+  }
+  tirarEfeitos() { return this.efeitos.splice(0); }
+}
+
+// ---------- Roblox ----------
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+async function pedir(url, op = {}, tentativas = 3) {
+  for (let i = 0; ; i++) {
+    try {
+      const r = await fetch(url, { ...op, signal: AbortSignal.timeout(9000), headers: { accept: 'application/json', ...(op.body ? { 'content-type': 'application/json' } : {}), ...op.headers } });
+      if (r.ok || op.cru) return op.cru ? r : await r.json();
+      if (r.status !== 429 && r.status < 500) throw Object.assign(new Error('Roblox ' + r.status), { fatal: true });
+      throw new Error('Roblox ' + r.status);
+    } catch (e) { if (e.fatal || i + 1 >= tentativas) throw e; await esperar(700 * (i + 1)); }
+  }
+}
+// Só roupas e acessórios. Corpo, cabeça e animações ficam de fora.
+const ROUPAS = new Set([2, 8, 11, 12, 18, 19, 41, 42, 43, 44, 45, 46, 47, 64, 65, 66, 67, 68, 69, 70, 71, 72, 76, 77, 88, 89, 90]);
+const precos = new Map(), skins = new Map();
+let csrf = '';
+const HORA = 3600e3;
+const guardar = (mapa, k, v) => { if (mapa.size > 3000) mapa.delete(mapa.keys().next().value); mapa.set(k, v); };
+
+function lerPreco(d) {
+  const limitado = (d.itemRestrictions || []).some((x) => /limited|collectible/i.test(x));
+  const revenda = Number(d.lowestResalePrice) || 0;
+  let preco = 0, situacao = 'FORA DE VENDA';
+  if (d.priceStatus === 'Free' && !d.isOffSale) situacao = 'GRÁTIS';
+  else if ((d.isOffSale || (limitado && !d.unitsAvailableForConsumption)) && revenda > 0) { preco = revenda; situacao = 'VENDA'; }
+  else if (d.isOffSale || /off ?sale|no resellers/i.test(d.priceStatus || '')) situacao = limitado ? 'LIMITADO' : 'FORA DE VENDA';
+  else if (Number(d.price) > 0) { preco = Number(d.price); situacao = 'VENDA'; }
+  else if (d.price === 0) situacao = 'GRÁTIS';
+  return { nome: d.name, preco, situacao, ate: Date.now() + HORA };
+}
+async function buscarPrecos(ids) {
+  let faltam = ids.filter((id) => !(precos.get(id)?.ate > Date.now()));
+  if (faltam.length) try {
+    const corpo = JSON.stringify({ items: faltam.map((id) => ({ itemType: 'Asset', id })) });
+    for (let i = 0; i < 2; i++) {
+      const r = await pedir('https://catalog.roblox.com/v1/catalog/items/details', { method: 'POST', body: corpo, cru: true, headers: { 'x-csrf-token': csrf } }, 1);
+      if (r.ok) { for (const d of (await r.json()).data || []) guardar(precos, d.id, lerPreco(d)); break; }
+      const novo = r.headers.get('x-csrf-token');
+      if (r.status !== 403 || !novo) break;
+      csrf = novo;
+    }
+  } catch {}
+  faltam = ids.filter((id) => !(precos.get(id)?.ate > Date.now()));
+  const um = async () => { for (let id; (id = faltam.shift());) try {
+    guardar(precos, id, lerPreco(await pedir(`https://catalog.roblox.com/v1/catalog/items/${id}/details?itemType=Asset`, {}, 2)));
+  } catch {} };
+  await Promise.all([um(), um(), um(), um()]);
+}
+async function foto(url) {
+  for (let i = 0; i < 6; i++) {
+    const d = (await pedir(url)).data?.[0];
+    if (d?.state === 'Completed') return d.imageUrl;
+    if (d?.state !== 'Pending') return '';
+    await esperar(900);
+  }
+  return '';
+}
+async function buscarSkin(nick) {
+  const k = nick.toLowerCase(), g = skins.get(k);
+  if (g && g.ate > Date.now()) return g.dados;
+  const dados = montarSkin(nick);
+  guardar(skins, k, { ate: Date.now() + 90e3, dados });
+  dados.catch(() => skins.delete(k));
+  return dados;
+}
+async function montarSkin(nick) {
+  const u = (await pedir('https://users.roblox.com/v1/usernames/users', { method: 'POST', body: JSON.stringify({ usernames: [nick], excludeBannedUsers: true }) })).data?.[0];
+  if (!u) return { erro: 'nick' };
+  const T = 'https://thumbnails.roblox.com/v1/';
+  const [av, corpo, rosto] = await Promise.all([
+    pedir(`https://avatar.roblox.com/v1/users/${u.id}/avatar`),
+    foto(`${T}users/avatar?userIds=${u.id}&size=720x720&format=Png&isCircular=false`),
+    foto(`${T}users/avatar-headshot?userIds=${u.id}&size=150x150&format=Png&isCircular=false`).catch(() => ''),
+  ]);
+  if (!corpo) throw new Error('sem imagem');
+  const roupas = (av.assets || []).filter((a) => ROUPAS.has(Number(a.assetType?.id)));
+  const ids = [...new Set(roupas.map((a) => a.id))], fotos = new Map();
+  await Promise.all([buscarPrecos(ids), ids.length ? pedir(`${T}assets?assetIds=${ids.join(',')}&size=150x150&format=Png`)
+    .then((r) => { for (const d of r.data || []) if (d.imageUrl) fotos.set(d.targetId, d.imageUrl); }).catch(() => {}) : 0]);
+  const itens = ids.map((id) => {
+    const p = precos.get(id) || { preco: 0, situacao: '?' };
+    return { id, nome: p.nome || roupas.find((a) => a.id === id).name, preco: p.preco, situacao: p.situacao, img: fotos.get(id) || '' };
+  });
+  return { id: u.id, nick: u.name, corpo, rosto, itens, total: itens.reduce((s, i) => s + i.preco, 0) };
+}
+
+// ---------- TikTok ----------
+const MAX_SALAS = 5, salas = new Map();
+
+class Sala {
+  constructor(tiktok) { this.tiktok = tiktok; this.fila = new Fila(CONFIG); this.visto = Date.now(); this.ok = false; this.msg = 'Conectando na live...'; this.conectar(); }
+  async conectar() {
+    if (this.fechada) return;
+    const denovo = (m) => { if (this.fechada || this.timer) return; this.ok = false; this.msg = m; this.timer = setTimeout(() => { this.timer = null; this.conectar(); }, 30000); };
+    try {
+      const { TikTokLiveConnection, WebcastEvent, ControlEvent } = await import('tiktok-live-connector');
+      const c = this.c = new TikTokLiveConnection(this.tiktok, { processInitialData: false });
+      const atual = () => this.c === c && !this.fechada;
+      c.on(WebcastEvent.CHAT, (d) => atual() && this.fila.comentario(d.user?.uniqueId, d.user?.nickname, d.comment));
+      c.on(WebcastEvent.GIFT, (d) => {
+        if (!atual()) return;
+        const p = { usuario: d.user?.uniqueId || 'anonimo', nome: d.user?.nickname, id: d.giftId, presente: d.giftDetails?.giftName,
+          tipoPresente: d.giftDetails?.giftType, fim: !!d.repeatEnd, quantidade: d.repeatCount };
+        this.fila.presente(p);
+        if (!this.fila.acharPresente(p.id, p.presente)) console.log('Presente sem ação:', p.id, p.presente);
+      });
+      c.on(ControlEvent.DISCONNECTED, () => atual() && denovo('A live caiu. Reconectando...'));
+      c.on('error', () => {});
+      await c.connect();
+      if (this.fechada) return c.disconnect();
+      this.ok = true; this.msg = 'Conectado'; console.log('Conectado em @' + this.tiktok);
+    } catch (e) {
+      console.log('Falha em @' + this.tiktok + ':', e?.message || e);
+      denovo(/offline|online/i.test(`${e?.name} ${e?.message}`) ? 'Esperando sua live começar...' : 'O TikTok não respondeu. Tentando de novo...');
+    }
+  }
+  fechar() { this.fechada = true; clearTimeout(this.timer); Promise.resolve(this.c?.disconnect?.()).catch(() => {}); }
+}
+setInterval(() => { for (const [k, s] of salas) if (Date.now() - s.visto > 600000) { s.fechar(); salas.delete(k); } }, 30000).unref();
+
+// ---------- página e pedidos ----------
+let usos = 0; setInterval(() => { usos = 0; }, 60000).unref();
+http.createServer(async (req, res) => {
+  const json = (o, c = 200) => { res.writeHead(c, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const url = new URL(req.url, 'http://x'), q = (n) => url.searchParams.get(n) || '';
+  if (url.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); return res.end(pagina); }
+  if (url.pathname === '/api/skin') {
+    if (!/^\w{3,20}$/.test(q('nick'))) return json({ erro: 'nick' });
+    if (++usos > 90) return json({ erro: 'cheio' }, 429);
+    try { return json(await buscarSkin(q('nick'))); } catch (e) { console.log('Roblox falhou:', q('nick'), e.message); return json({ erro: 'roblox' }); }
+  }
+  if (url.pathname !== '/api/jogo') return json({ erro: 'nao encontrado' }, 404);
+  const tiktok = q('tiktok').toLowerCase(), sala = q('sala');
+  if (!/^[a-z0-9._]{2,30}$/.test(tiktok) || !/^[\w-]{1,60}$/.test(sala)) return json({ erro: 'dados' }, 400);
+  const k = sala + '|' + tiktok;
+  let s = salas.get(k);
+  if (!s) {
+    for (const [v, o] of salas) if (v.startsWith(sala + '|')) { o.fechar(); salas.delete(v); }
+    if (salas.size >= MAX_SALAS) return json({ erro: 'cheio' }, 503);
+    salas.set(k, s = new Sala(tiktok));
+  }
+  s.visto = Date.now();
+  const efeitos = s.fila.tirarEfeitos();
+  json({ efeitos, proximo: q('livre') === '1' && !efeitos.length ? s.fila.proximo() : null, fila: s.fila.itens.length, conectado: s.ok, mensagem: s.msg });
+}).listen(porta, () => console.log('No ar na porta ' + porta));
