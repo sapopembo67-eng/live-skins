@@ -286,7 +286,7 @@ function motivo(e) {
 }
 
 class Sala {
-  constructor(tiktok) { this.tiktok = tiktok; this.fila = new Fila(CONFIG); this.visto = Date.now(); this.ok = false; this.msg = 'Conectando na live...'; this.vez = 0; this.conectar(); }
+  constructor(tiktok) { this.tiktok = tiktok; this.fila = new Fila(CONFIG); this.visto = Date.now(); this.ok = false; this.msg = 'Connecting to the LIVE...'; this.vez = 0; this.conectar(); }
   chat(d) { this.fila.comentario(d?.user?.uniqueId || d?.user?.displayId, d?.user?.nickname, d?.comment ?? d?.content); }
   gift(d) {
     const g = d?.giftDetails || d?.gift || {};
@@ -296,7 +296,7 @@ class Sala {
     if (!this.fila.acharPresente(p.id, p.presente)) console.log('Presente sem ação:', p.id, p.presente);
   }
   denovo(m, seg = 30) { if (this.fechada || this.timer) return; this.ok = false; this.msg = m; this.timer = setTimeout(() => { this.timer = null; this.conectar(); }, seg * 1000); }
-  entrou(como) { if (!this.ok) console.log(`Conectado em @${this.tiktok} (${como})`); this.ok = true; this.msg = 'Conectado'; }
+  entrou(como) { if (!this.ok) console.log(`Conectado em @${this.tiktok} (${como})`); this.ok = true; this.msg = 'Connected'; }
   conectar() {
     if (this.fechada) return;
     this.parar(); this.vez++;
@@ -323,12 +323,12 @@ class Sala {
         if (!atual()) return;
         console.log('Ponte fechou:', ev.code, String(ev.reason || '').split(CHAVE).join('***'));
         this.ws = null;
-        if (ev.code === 4404 || ev.code === 4005) this.denovo('Esperando sua live começar...');
-        else if (ev.code === 4401) this.denovo('Confira o @ e a chave EULER_API_KEY no Render.', 60);
-        else if (ev.code === 4429) this.denovo('Muitas conexões. Tentando de novo em 1 minuto...', 60);
-        else this.denovo('A conexão caiu. Tentando de novo...', 10);
+        if (ev.code === 4404 || ev.code === 4005) this.denovo('Waiting for the LIVE to start...');
+        else if (ev.code === 4401) this.denovo('Check the @ and the EULER_API_KEY on Render.', 60);
+        else if (ev.code === 4429) this.denovo('Too many connections. Trying again in 1 minute...', 60);
+        else this.denovo('Connection lost. Trying again...', 10);
       });
-    } catch (e) { console.log('Falha na ponte:', motivo(e)); this.denovo('A conexão falhou. Tentando de novo...'); }
+    } catch (e) { console.log('Falha na ponte:', motivo(e)); this.denovo('Connection failed. Trying again...'); }
   }
   async direto() {
     try {
@@ -337,15 +337,15 @@ class Sala {
       const atual = () => this.c === c && !this.fechada;
       c.on(WebcastEvent.CHAT, (d) => atual() && this.chat(d));
       c.on(WebcastEvent.GIFT, (d) => atual() && this.gift(d));
-      c.on(ControlEvent.DISCONNECTED, () => atual() && this.denovo('A live caiu. Reconectando...'));
+      c.on(ControlEvent.DISCONNECTED, () => atual() && this.denovo('LIVE disconnected. Reconnecting...'));
       c.on('error', () => {});
       await c.connect();
       if (!atual()) return c.disconnect();
       this.entrou('direto');
     } catch (e) {
       const m = motivo(e); console.log('Falha em @' + this.tiktok + ':', m);
-      if (/UserOffline|isn.?t online|not (currently )?live/i.test(m)) this.denovo('Esperando sua live começar...');
-      else this.denovo(CHAVE ? 'O TikTok não respondeu. Tentando de novo...' : 'O TikTok bloqueou o servidor. Falta a chave EULER_API_KEY no Render.');
+      if (/UserOffline|isn.?t online|not (currently )?live/i.test(m)) this.denovo('Waiting for the LIVE to start...');
+      else this.denovo(CHAVE ? 'TikTok did not answer. Trying again...' : 'TikTok blocked the server. EULER_API_KEY is missing on Render.');
     }
   }
   parar() { const { ws, c } = this; this.ws = this.c = null; try { ws?.close(); } catch {} Promise.resolve().then(() => c?.disconnect?.()).catch(() => {}); }

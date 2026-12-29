@@ -23,13 +23,13 @@ canvas{position:fixed;inset:0;width:100%;height:100%}.t{text-shadow:0 0 3px #1b1
 <canvas id="cv"></canvas>
 <main id="p"><div id="lg"></div><div id="it" class="t"></div>
 <div id="fi" class="t"><img id="ft" alt=""><div><b id="nm"></b><b id="nk"></b><b id="tt"></b><b id="ul"></b></div></div>
-<div id="ct"><i>VIP PRIORIDADE</i><b id="cs"></b></div><div id="ti" class="t"><b id="t1"></b><i id="t2"></i></div><div id="es" class="t"></div>
-<div id="ch" class="t"><span id="cm">COMENTE SEU NICK DO ROBLOX</span><div id="fl"></div></div></main>
+<div id="ct"><i>VIP PRIORITY</i><b id="cs"></b></div><div id="ti" class="t"><b id="t1"></b><i id="t2"></i></div><div id="es" class="t"></div>
+<div id="ch" class="t"><span id="cm">COMMENT YOUR ROBLOX USERNAME</span><div id="fl"></div></div></main>
 <div id="cl"></div><button id="eg" aria-label="Ajustes">⚙</button>
 <section id="pn"><h1>Avaliador de Skins</h1><label for="tk">Seu @ do TikTok</label><input id="tk" placeholder="@seunome" autocapitalize="off" autocorrect="off" spellcheck="false">
 <button id="go">Ligar automático</button><label for="nk2">Testar: digite um nick e toque no presente</label><input id="nk2" placeholder="Nick do Roblox" autocapitalize="off" autocorrect="off" spellcheck="false"><div id="ts" style="margin-top:10px"></div><button id="mu">Música: ligada</button><button id="fe">Fechar</button></section>
 <script>
-const $=i=>document.getElementById(i),esp=ms=>new Promise(r=>setTimeout(r,ms)),fmt=n=>Math.round(n).toLocaleString('pt-BR');
+const $=i=>document.getElementById(i),esp=ms=>new Promise(r=>setTimeout(r,ms)),fmt=n=>Math.round(n).toLocaleString('en-US');
 // ---- desenhos dos presentes: x, y (centro), largura, altura, giro, cor, canto
 const R=['#ee3e70','#fa6892','#c42254'],V=['#ce202a','#e84242','#96101e'],G='#349e54',D='#f4be54',P=['#f6b88c','#de946a'],B='#fff',Z='#62bef0';
 const IC={rosa:[[53,74,6,46,-6,G,.5],[68,74,28,13,-32,G,.5],[40,82,24,11,30,G,.5],[50,36,46,46,0,R[2],.45],[50,24,30,30,0,R[1],.5],[50,23,18,16,0,R[2],.5],[52,24,9,8,0,R[1],.5],[36,38,26,42,-16,R[0],.5],[64,38,26,42,16,R[1],.5],[50,46,30,28,0,R[0],.5]],
@@ -37,7 +37,8 @@ vip:[[18,74,34,17,35,G,.5],[82,74,34,17,-35,G,.5],[50,24,46,40,0,V[2],.5],[25,44
 capa:[[36,28,26,13,24,D,.4],[64,28,26,13,-24,D,.4],[50,34,20,14,0,'#ce9234',.1],[50,15,24,20,0,D,.2],[50,66,66,56,0,R[0],.2],[50,73,56,38,0,R[1],.2],[50,66,38,24,0,'#fff4ec',.12],[50,63,24,3,0,D,.5],[50,70,16,3,0,D,.5],[24,62,5,32,0,B,.5]],
 ouro:[[50,52,88,88,0,'#de9652',.5],[50,48,82,80,0,'#fa8ab0',.5],[50,50,34,34,0,'#ce8242',.5],[50,52,26,26,0,'#302926',.5],[28,28,11,4,40,B,.5],[52,18,11,4,-15,D,.5],[74,32,11,4,60,Z,.5],[80,56,11,4,-30,B,.5],[66,76,11,4,20,D,.5],[40,78,11,4,-40,Z,.5],[20,54,11,4,80,D,.5]],
 kick:[[45,88,30,24,0,P[1],.2],[44,67,44,36,0,P[0],.35],[63,58,15,11,0,P[1],.5],[63,69,15,11,0,P[1],.5],[61,80,15,10,0,P[1],.5],[57,46,15,42,28,P[0],.5],[43,47,15,42,-30,P[1],.5],[43,47,11,38,-30,P[0],.5],[50,15,15,15,45,V[1],0],[44.7,9.7,15,15,0,V[1],.5],[55.3,9.7,15,15,0,V[1],.5]]};
-const NOMES={rosa:'PULAR FILA',vip:'VIP PRIORIDADE',capa:'ESTRELA DA CAPA',ouro:'ESTALO DOURADO',kick:'CHUTE'};
+const NOMES={rosa:'SKIP LINE',vip:'VIP PRIORITY',capa:'COVER STAR',ouro:'GOLDEN SNAP',kick:'KICK'};
+const SITUACAO={'GRÁTIS':'FREE','FORA DE VENDA':'OFF SALE','LIMITADO':'LIMITED'};
 const svg=k=>`<svg viewBox="0 0 100 100" aria-hidden="true">${IC[k].map(([x,y,w,h,g,c,r])=>`<rect x="${x-w/2}" y="${y-h/2}" width="${w}" height="${h}" rx="${r*Math.min(w,h)}" fill="${c}" transform="rotate(${g} ${x} ${y})"/>`).join('')}</svg>`;
 for(const k in IC){$('lg').insertAdjacentHTML('beforeend',`<div>${svg(k)}<span>${NOMES[k]}</span></div>`);const b=document.createElement('button');b.innerHTML=svg(k)+NOMES[k];b.onclick=()=>testar(k);$('ts').append(b)}
 // ---- som
@@ -103,37 +104,37 @@ let vez=0,atual=false,ocupado=false,fimEm=0,manuais=[],tela=0,alvo=0;
 setInterval(()=>{if(tela!=alvo){tela+=(alvo-tela)*.3;if(Math.abs(alvo-tela)<1)tela=alvo;$('tt').textContent=fmt(tela)+' ROBUX'}},33);
 function limpar(){zAlvo=1;eAlvo=0;ouro=0;$('ct').style.display=$('ti').style.display=$('es').style.display='none';$('it').style.display='';$('fi').style.visibility=atual?'visible':'hidden'}
 function titulo(a,b){$('t1').textContent=a;$('t2').textContent=b;$('ti').style.display='block'}
-let ta;function aviso(t){$('cm').textContent=t;clearTimeout(ta);ta=setTimeout(()=>$('cm').textContent='COMENTE SEU NICK DO ROBLOX',3500)}
+let ta;function aviso(t){$('cm').textContent=t;clearTimeout(ta);ta=setTimeout(()=>$('cm').textContent='COMMENT YOUR ROBLOX USERNAME',3500)}
 const carregar=u=>new Promise((ok,no)=>{const i=new Image;i.onload=()=>ok(i);i.onerror=no;i.src=u;setTimeout(no,12000)});
 const skin=async n=>{const r=await fetch('/api/skin?nick='+encodeURIComponent(n));return r.json()};
 async function mostrar(e){const pago=e.tipo!='normal';let d=null,nick=e.roblox,padrao=false;
-try{if(nick)d=await skin(nick);if(!d||d.erro){if(nick)aviso(d.erro=='nick'?'Nick não encontrado: '+nick:'O Roblox não respondeu: '+nick);if(!pago)return;padrao=true;d=await skin('Roblox')}if(d.erro)return;var nova=imagem(await carregar('/api/img?u='+encodeURIComponent(d.corpo)))}catch{aviso('Não consegui abrir a skin');return}
-const m=++vez;atual=true;ocupado=true;limpar();$('it').replaceChildren();tela=alvo=0;$('tt').textContent='0 ROBUX';$('ul').textContent='';$('nm').textContent=e.nome;$('nk').textContent=padrao?'ESPECTADOR DO TIKTOK':d.nick.toUpperCase();
+try{if(nick)d=await skin(nick);if(!d||d.erro){if(nick)aviso(d.erro=='nick'?'Username not found: '+nick:'Roblox did not answer: '+nick);if(!pago)return;padrao=true;d=await skin('Roblox')}if(d.erro)return;var nova=imagem(await carregar('/api/img?u='+encodeURIComponent(d.corpo)))}catch{aviso('Could not load this skin');return}
+const m=++vez;atual=true;ocupado=true;limpar();$('it').replaceChildren();tela=alvo=0;$('tt').textContent='0 ROBUX';$('ul').textContent='';$('nm').textContent=e.nome;$('nk').textContent=padrao?'TIKTOK VIEWER':d.nick.toUpperCase();
 $('ft').src=d.rosto||d.corpo;$('ft').style.borderColor=pago?'#ffc440':'#fff';
-if(e.tipo=='vip'){$('fi').style.visibility='hidden';titulo(e.nome,'VIP PRIORIDADE');eAlvo=1;zAlvo=1.12;nota(1400,.5,'triangle',.12,200);await esp(1500);if(m!=vez)return}
+if(e.tipo=='vip'){$('fi').style.visibility='hidden';titulo(e.nome,'VIP PRIORITY');eAlvo=1;zAlvo=1.12;nota(1400,.5,'triangle',.12,200);await esp(1500);if(m!=vez)return}
 const c=pago?'#ffc440':CORES[nc++%4];quebrar();boneco=nova;nasce=performance.now()/1000;raio(c);raio(c);faiscas(c,60);clarao(c,.6);tremor=1;estouro();
 if(e.tipo=='vip'){await esp(900);if(m!=vez)return;limpar()}
 fimEm=Date.now()+(pago?9000:7000);revelar(m,d,e).finally(()=>{if(m==vez)ocupado=false})}
 const COL=[17,70,3,84];
-async function revelar(m,d,e){await esp(600);for(let k=0;d.semPreco&&k<6;k++){$('tt').textContent='CALCULANDO...';$('ul').textContent='Buscando os preços no Roblox';await esp(3500);if(m!=vez)return;try{const n=await skin(e.roblox||'Roblox');if(!n.erro)d=n}catch{}if(m!=vez)return}if(!d.semPreco)$('tt').textContent='0 ROBUX';let s=0;for(const [i,o] of d.itens.entries()){if(m!=vez)return;s+=o.preco;alvo=s;const txt=o.situacao=='VENDA'?'⬡ '+fmt(o.preco):o.situacao;$('ul').textContent=o.nome+'  '+txt;
+async function revelar(m,d,e){await esp(600);for(let k=0;d.semPreco&&k<6;k++){$('tt').textContent='CALCULATING...';$('ul').textContent='Getting prices from Roblox';await esp(3500);if(m!=vez)return;try{const n=await skin(e.roblox||'Roblox');if(!n.erro)d=n}catch{}if(m!=vez)return}if(!d.semPreco)$('tt').textContent='0 ROBUX';let s=0;for(const [i,o] of d.itens.entries()){if(m!=vez)return;s+=o.preco;alvo=s;const txt=o.situacao=='VENDA'?'⬡ '+fmt(o.preco):SITUACAO[o.situacao]||o.situacao;$('ul').textContent=o.nome+'  '+txt;
 if(i<16){const a=document.createElement('div');a.className='i'+(o.situacao=='VENDA'?' v':txt.length>9?' f':'');a.style.left=COL[i%4]+'%';a.style.top=(23+(i>>2)*15)+'%';if(o.img){const g=new Image;g.src=o.img;g.alt='';a.append(g)}a.append(txt);$('it').append(a)}nota(600+i*45,.1);await esp(300)}
-if(m!=vez)return;if(d.semPreco)$('tt').textContent='SEM PREÇO AGORA';$('ul').textContent=d.semPreco?'O Roblox está ocupado, tente de novo':d.itens.length?`VALOR TOTAL • ${d.itens.length} ${d.itens.length==1?'ITEM':'ITENS'}`:'Nenhum item na skin';faiscas('#ffc440',25);nota(880,.35,'triangle');await esp(1000);if(m!=vez)return;
+if(m!=vez)return;if(d.semPreco)$('tt').textContent='NO PRICE RIGHT NOW';$('ul').textContent=d.semPreco?'Roblox is busy, try again':d.itens.length?`TOTAL VALUE • ${d.itens.length} ${d.itens.length==1?'ITEM':'ITEMS'}`:'No items on this skin';faiscas('#ffc440',25);nota(880,.35,'triangle');await esp(1000);if(m!=vez)return;
 if(e.tipo=='vip'){zAlvo=1.55;$('it').style.display='none';$('ct').style.display='block';faiscas('#ffc440',40);for(let k=10;k;k--){$('cs').textContent=k+'s';await esp(1000);if(m!=vez)return}limpar()}
 else if(e.tipo=='capa'||e.tipo=='ouro'){const o=e.tipo=='ouro',q=$('es');$('it').style.display='none';$('fi').style.visibility='hidden';zAlvo=1.15;ouro=o;nasce=performance.now()/1000-.4;clarao('#fff',1);nota(1200,.2,'square',.06);q.className='t'+(o?' o':'');q.style.borderColor=o?'#ffc440':'#fff';q.replaceChildren();
-for(const [g,c,t] of [['h2','',o?'ESTALO DOURADO':'ESTRELA DA CAPA'],['div','n',e.nome],['div','v',d.semPreco?'':(o?'':'LOOK DE ')+fmt(d.total)+' ROBUX']]){const n=document.createElement(g);n.className=c;n.textContent=t;q.append(n)}q.style.display='flex';
+for(const [g,c,t] of [['h2','',o?'GOLDEN SNAP':'COVER STAR'],['div','n',e.nome],['div','v',d.semPreco?'':fmt(d.total)+(o?' ROBUX':' ROBUX LOOK')]]){const n=document.createElement(g);n.className=c;n.textContent=t;q.append(n)}q.style.display='flex';
 for(let k=0;k<6;k++){if(o)faiscas('#ffc440',35);await esp(1300);if(m!=vez)return}limpar()}else await esp(2500)}
-function expulsar(por){if(!atual)return;vez++;atual=ocupado=false;fimEm=0;limpar();$('it').replaceChildren();quebrar();clarao('#ff3c32',.6);tremor=1.5;estouro();if(por){titulo('CHUTADO!','por '+por);const m=vez;setTimeout(()=>{if(m==vez)$('ti').style.display='none'},1600)}}
-function testar(k){if(k=='kick'){$('pn').style.display='none';return expulsar('você')}const n=$('nk2').value.trim().replace(/^@/,'');if(!/^\w{3,20}$/.test(n)){$('nk2').focus();return}manuais.push({nome:n,roblox:n,tipo:k});$('pn').style.display='none'}
+function expulsar(por){if(!atual)return;vez++;atual=ocupado=false;fimEm=0;limpar();$('it').replaceChildren();quebrar();clarao('#ff3c32',.6);tremor=1.5;estouro();if(por){titulo('KICKED!','by '+por);const m=vez;setTimeout(()=>{if(m==vez)$('ti').style.display='none'},1600)}}
+function testar(k){if(k=='kick'){$('pn').style.display='none';return expulsar('you')}const n=$('nk2').value.trim().replace(/^@/,'');if(!/^\w{3,20}$/.test(n)){$('nk2').focus();return}manuais.push({nome:n,roblox:n,tipo:k});$('pn').style.display='none'}
 // ---- ligação com a live
 const mem={ler(k){try{return localStorage.getItem(k)||''}catch{return''}},por(k,v){try{localStorage.setItem(k,v)}catch{}}};
 let tk=mem.ler('tiktok'),ligado=false;const sala='s'+Math.random().toString(36).slice(2)+Date.now().toString(36);$('tk').value=tk;
 let trava;async function acordado(){try{trava=await navigator.wakeLock.request('screen')}catch{}}document.addEventListener('visibilitychange',()=>{if(!document.hidden){acordado();ac?.resume()}});
 document.addEventListener('pointerdown',()=>{ac=ac||new(window.AudioContext||webkitAudioContext)();ac.resume();if(!trava||trava.released)acordado()});
-$('go').onclick=()=>{tk=$('tk').value.trim().toLowerCase().replace(/^.*@/,'').replace(/[/?].*$/,'');if(!/^[a-z0-9._]{2,30}$/.test(tk)){$('tk').focus();return}mem.por('tiktok',tk);ligado=true;$('fl').textContent='Conectando...';$('pn').style.display='none'};
+$('go').onclick=()=>{tk=$('tk').value.trim().toLowerCase().replace(/^.*@/,'').replace(/[/?].*$/,'');if(!/^[a-z0-9._]{2,30}$/.test(tk)){$('tk').focus();return}mem.por('tiktok',tk);ligado=true;$('fl').textContent='Connecting...';$('pn').style.display='none'};
 ligarMusica(mem.ler('musica')!='0');$('mu').onclick=()=>ligarMusica(!musica);$('fe').onclick=()=>$('pn').style.display='none';$('eg').onclick=()=>$('pn').style.display=$('pn').style.display=='none'?'block':'none';
 (async()=>{for(;;){const livre=!atual||(!ocupado&&Date.now()>fimEm);let d=null;
-if(ligado)try{const r=await fetch(`/api/jogo?sala=${sala}&tiktok=${encodeURIComponent(tk)}&livre=${livre&&!manuais.length?1:0}`);d=await r.json();if(d.erro){$('fl').textContent='Servidor cheio. Tentando de novo...';d=null}else $('fl').textContent=d.conectado?'NA FILA: '+(d.fila+manuais.length):d.mensagem}catch{$('fl').textContent='Sem conexão. Tentando de novo...'}
-else $('fl').textContent=manuais.length?'NA FILA: '+manuais.length:'';
+if(ligado)try{const r=await fetch(`/api/jogo?sala=${sala}&tiktok=${encodeURIComponent(tk)}&livre=${livre&&!manuais.length?1:0}`);d=await r.json();if(d.erro){$('fl').textContent='Server is full. Trying again...';d=null}else $('fl').textContent=d.conectado?'IN LINE: '+(d.fila+manuais.length):d.mensagem}catch{$('fl').textContent='No connection. Trying again...'}
+else $('fl').textContent=manuais.length?'IN LINE: '+manuais.length:'';
 for(const e of d?.efeitos||[])if(e.tipo=='kick'){expulsar(e.por);await esp(1200)}
 const p=d?.proximo||(livre&&manuais.shift());if(p)await mostrar(p);await esp(d||!ligado?800:2500)}})();
 </script></body></html>
