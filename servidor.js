@@ -193,34 +193,85 @@ async function montarSkin(nick) {
 // ---------- TikTok ----------
 const MAX_SALAS = 5, salas = new Map();
 
+const CHAVE = (process.env.EULER_API_KEY || '').trim();
+// Junta o motivo verdadeiro, que às vezes vem escondido dentro do erro. Nunca mostra a chave.
+function motivo(e) {
+  const partes = [], visto = new Set();
+  (function ver(x, n) {
+    if (!x || n > 4 || visto.has(x)) return;
+    if (typeof x === 'object') visto.add(x);
+    if (x.name || x.message) partes.push(`${x.name || ''} ${x.message || ''}`.trim());
+    for (const f of [x.cause, x.exception, ...(x.errors || []), ...(x.config?.requestErrs || []), ...(x.requestErrs || [])]) ver(f, n + 1);
+  })(e, 0);
+  const t = [...new Set(partes)].join(' | ') || String(e);
+  return (CHAVE ? t.split(CHAVE).join('***') : t).slice(0, 600);
+}
+
 class Sala {
-  constructor(tiktok) { this.tiktok = tiktok; this.fila = new Fila(CONFIG); this.visto = Date.now(); this.ok = false; this.msg = 'Conectando na live...'; this.conectar(); }
-  async conectar() {
+  constructor(tiktok) { this.tiktok = tiktok; this.fila = new Fila(CONFIG); this.visto = Date.now(); this.ok = false; this.msg = 'Conectando na live...'; this.vez = 0; this.conectar(); }
+  chat(d) { this.fila.comentario(d?.user?.uniqueId || d?.user?.displayId, d?.user?.nickname, d?.comment ?? d?.content); }
+  gift(d) {
+    const g = d?.giftDetails || d?.gift || {};
+    const p = { usuario: d?.user?.uniqueId || d?.user?.displayId || 'anonimo', nome: d?.user?.nickname, id: d?.giftId ?? g.id, presente: g.giftName ?? g.name,
+      tipoPresente: g.giftType ?? g.type ?? 1, fim: !!d?.repeatEnd, quantidade: d?.repeatCount };
+    this.fila.presente(p);
+    if (!this.fila.acharPresente(p.id, p.presente)) console.log('Presente sem ação:', p.id, p.presente);
+  }
+  denovo(m, seg = 30) { if (this.fechada || this.timer) return; this.ok = false; this.msg = m; this.timer = setTimeout(() => { this.timer = null; this.conectar(); }, seg * 1000); }
+  entrou(como) { if (!this.ok) console.log(`Conectado em @${this.tiktok} (${como})`); this.ok = true; this.msg = 'Conectado'; }
+  conectar() {
     if (this.fechada) return;
-    const denovo = (m) => { if (this.fechada || this.timer) return; this.ok = false; this.msg = m; this.timer = setTimeout(() => { this.timer = null; this.conectar(); }, 30000); };
+    this.parar(); this.vez++;
+    // Com chave, usa a ponte da Euler Stream; de vez em quando tenta também o caminho direto.
+    return CHAVE && this.vez % 3 ? this.ponte() : this.direto();
+  }
+  async ponte() {
+    try {
+      const WS = globalThis.WebSocket || (await import('ws')).default;
+      const ws = new WS(`wss://ws.eulerstream.com?uniqueId=${encodeURIComponent(this.tiktok)}&apiKey=${encodeURIComponent(CHAVE)}`);
+      const atual = () => this.ws === ws && !this.fechada;
+      this.ws = ws; ws.binaryType = 'arraybuffer';
+      ws.addEventListener('error', () => {});
+      ws.addEventListener('message', (ev) => {
+        if (!atual()) return;
+        let d; try { d = JSON.parse(typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data).toString()); } catch { return; }
+        for (const m of d.messages || [d]) {
+          if (!m?.type) continue;
+          this.entrou('ponte');
+          if (m.type === 'WebcastChatMessage') this.chat(m.data); else if (m.type === 'WebcastGiftMessage') this.gift(m.data);
+        }
+      });
+      ws.addEventListener('close', (ev) => {
+        if (!atual()) return;
+        console.log('Ponte fechou:', ev.code, String(ev.reason || '').split(CHAVE).join('***'));
+        this.ws = null;
+        if (ev.code === 4404 || ev.code === 4005) this.denovo('Esperando sua live começar...');
+        else if (ev.code === 4401) this.denovo('Confira o @ e a chave EULER_API_KEY no Render.', 60);
+        else if (ev.code === 4429) this.denovo('Muitas conexões. Tentando de novo em 1 minuto...', 60);
+        else this.denovo('A conexão caiu. Tentando de novo...', 10);
+      });
+    } catch (e) { console.log('Falha na ponte:', motivo(e)); this.denovo('A conexão falhou. Tentando de novo...'); }
+  }
+  async direto() {
     try {
       const { TikTokLiveConnection, WebcastEvent, ControlEvent } = await import('tiktok-live-connector');
-      const c = this.c = new TikTokLiveConnection(this.tiktok, { processInitialData: false });
+      const c = this.c = new TikTokLiveConnection(this.tiktok, { processInitialData: false, ...(CHAVE ? { signApiKey: CHAVE, apiKey: CHAVE } : {}) });
       const atual = () => this.c === c && !this.fechada;
-      c.on(WebcastEvent.CHAT, (d) => atual() && this.fila.comentario(d.user?.uniqueId, d.user?.nickname, d.comment));
-      c.on(WebcastEvent.GIFT, (d) => {
-        if (!atual()) return;
-        const p = { usuario: d.user?.uniqueId || 'anonimo', nome: d.user?.nickname, id: d.giftId, presente: d.giftDetails?.giftName,
-          tipoPresente: d.giftDetails?.giftType, fim: !!d.repeatEnd, quantidade: d.repeatCount };
-        this.fila.presente(p);
-        if (!this.fila.acharPresente(p.id, p.presente)) console.log('Presente sem ação:', p.id, p.presente);
-      });
-      c.on(ControlEvent.DISCONNECTED, () => atual() && denovo('A live caiu. Reconectando...'));
+      c.on(WebcastEvent.CHAT, (d) => atual() && this.chat(d));
+      c.on(WebcastEvent.GIFT, (d) => atual() && this.gift(d));
+      c.on(ControlEvent.DISCONNECTED, () => atual() && this.denovo('A live caiu. Reconectando...'));
       c.on('error', () => {});
       await c.connect();
-      if (this.fechada) return c.disconnect();
-      this.ok = true; this.msg = 'Conectado'; console.log('Conectado em @' + this.tiktok);
+      if (!atual()) return c.disconnect();
+      this.entrou('direto');
     } catch (e) {
-      console.log('Falha em @' + this.tiktok + ':', e?.message || e);
-      denovo(/offline|online/i.test(`${e?.name} ${e?.message}`) ? 'Esperando sua live começar...' : 'O TikTok não respondeu. Tentando de novo...');
+      const m = motivo(e); console.log('Falha em @' + this.tiktok + ':', m);
+      if (/UserOffline|isn.?t online|not (currently )?live/i.test(m)) this.denovo('Esperando sua live começar...');
+      else this.denovo(CHAVE ? 'O TikTok não respondeu. Tentando de novo...' : 'O TikTok bloqueou o servidor. Falta a chave EULER_API_KEY no Render.');
     }
   }
-  fechar() { this.fechada = true; clearTimeout(this.timer); Promise.resolve(this.c?.disconnect?.()).catch(() => {}); }
+  parar() { const { ws, c } = this; this.ws = this.c = null; try { ws?.close(); } catch {} Promise.resolve().then(() => c?.disconnect?.()).catch(() => {}); }
+  fechar() { this.fechada = true; clearTimeout(this.timer); this.parar(); }
 }
 setInterval(() => { for (const [k, s] of salas) if (Date.now() - s.visto > 600000) { s.fechar(); salas.delete(k); } }, 30000).unref();
 
