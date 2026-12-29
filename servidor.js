@@ -34,25 +34,39 @@ aqui ali isso esse essa este esta aquele nada tudo todo toda mais menos muito mu
 fila pula pular chute vip capa estrela presente presentes moeda moedas musica som volume tela celular jogo jogar joga jogando irmao irma amigo amiga mae pai filho filha deus jesus brasil portugal
 certo errado serio verdade mentira doido doida louco louca maluco bonito bonita fofo fofa perfeito perfeita incrivel sensacional melhor pior primeiro primeira segundo ultimo ultima parabens tchau adeus beijo
 beijos abraco abracos saudade feliz triste raiva medo sono fome comida agua casa escola trabalho hoje ontem amanha sempre nunca talvez claro lógico beleza blz suave tranquilo firme partiu bora vamos vem
+slc slk mlk krl crl pqp fds tlgd tmj sdds vsf vtnc tnc ata uai vish vixe aff affs oush parca mermao brabo braba lacrou arrasou tankei flopou cringe shippo barra aura sigma skibidi rizz gyat slay queen king boss oxente arretado bicho mizera miseravi eitaa poxa puts putz caraca caracas carai caralho porra
 hola gracias bueno buena bien mal porfa porfavor saludos amigos hermano jaja jajaja quiero mira dale vale nice cool wow omg bro bruh sis thanks thank you love cute good bad next skip line kick help what why
 who how when where okay okey later wait stop start game play player follow like share gift gifts free rich poor price name user username hacker noob pro admin owner teste testando test testing`)
   .split(/\s+/).map(semAcento));
 function semAcento(t) { return String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
 const normal = semAcento;
-// Dicionários (português, espanhol e inglês), se a instalação conseguir baixar.
-const DICIONARIO = new Set();
-for (const nome of ['dictionary-pt', 'dictionary-es', 'dictionary-en']) import(nome).then((m) => {
-  const dic = Buffer.from(m.default?.dic || m.dic || '').toString('utf8');
-  for (const l of dic.split('\n')) { const p = l.split(/[/\t]/)[0].trim(); if (p.length > 2 && /^\p{L}+$/u.test(p)) DICIONARIO.add(semAcento(p)); }
-  console.log(nome, 'pronto,', DICIONARIO.size, 'palavras');
-}).catch(() => console.log(nome, 'indisponível'));
-const FINAIS = /(s|es|m|am|em|ar|er|ir|ou|eu|iu|ei|ndo|ado|ada|ido|ida|inho|inha|ing|ed)$/;
+// Dicionários de português, espanhol e inglês, com as terminações (plural, verbos) de cada um.
+const DICIONARIO = new Set(), FINAIS = new Map(); // terminação -> o que ela troca no fim da palavra
+let dicionarios = 0;
+for (const nome of ['dictionary-pt', 'dictionary-es', 'dictionary-en']) import(nome).then(({ default: d }) => {
+  for (const l of Buffer.from(d.dic).toString('utf8').split('\n')) { const p = l.split(/[/\t\r]/)[0].trim(); if (p.length > 1 && /^\p{L}+$/u.test(p)) DICIONARIO.add(semAcento(p)); }
+  for (const l of Buffer.from(d.aff).toString('utf8').split('\n')) {
+    const [tipo, , tira, poe] = l.trim().split(/\s+/);
+    if (tipo !== 'SFX' || !poe || /^[YN]$/.test(tira)) continue;
+    const fim = semAcento(poe.split('/')[0]), troca = tira === '0' ? '' : semAcento(tira);
+    if (!/^[a-z]+$/.test(fim)) continue;
+    if (!FINAIS.has(fim)) FINAIS.set(fim, new Set());
+    FINAIS.get(fim).add(troca);
+  }
+  dicionarios++; console.log(nome, 'pronto,', DICIONARIO.size, 'palavras');
+}).catch((e) => console.log(nome, 'indisponível:', e.message));
 function ehPalavra(p) {
   p = semAcento(p);
-  if (COMUNS.has(p) || /^(k+|(ha|he|hi|ja|je|rs|hu)+[a-z]?)$/.test(p) || /(.)\1{2,}/.test(p)) return true;
-  if (DICIONARIO.has(p)) return true;
-  const raiz = p.replace(FINAIS, '');
-  return raiz !== p && raiz.length > 2 && ['', 'a', 'e', 'o', 'ar', 'er', 'ir'].some((f) => COMUNS.has(raiz + f) || DICIONARIO.has(raiz + f));
+  const curta = p.replace(/(.)\1+$/, '$1'); // "calmaaa" vira "calma"
+  if (/^(k+|(ha|he|hi|ja|je|rs|hu)+[a-z]?)$/.test(p) || /(.)\1{2,}/.test(p)) return true;
+  for (const q of new Set([p, curta])) {
+    if (COMUNS.has(q) || DICIONARIO.has(q)) return true;
+    for (let n = 1; n <= Math.min(9, q.length - 2); n++) {
+      const raiz = q.slice(0, -n);
+      for (const troca of FINAIS.get(q.slice(-n)) || []) if (DICIONARIO.has(raiz + troca)) return true;
+    }
+  }
+  return false;
 }
 // Devolve { nick, certeza }. Sem certeza = só letras, pode ser uma palavra qualquer.
 function lerNick(texto) {
@@ -64,7 +78,9 @@ function lerNick(texto) {
   if (/^\d+(x|k|h|m|s|min|reais|robux|anos?)$/i.test(t)) return null;
   // Número, traço de baixo ou maiúscula no meio são coisa de nick, não de palavra.
   if (/[0-9_]/.test(t) || /[a-z][A-Z]/.test(t)) return { nick: t, certeza: true };
-  return t.length < 5 || ehPalavra(t) ? null : { nick: t, certeza: false };
+  if (ehPalavra(t)) return null;
+  // Não existe em nenhum dicionário: é nick. Muito curto, ou sem os dicionários, precisa repetir ou usar @.
+  return { nick: t, certeza: dicionarios === 3 && t.length >= 5 };
 }
 
 class Fila {
@@ -82,7 +98,7 @@ class Fila {
       const repetiu = this.duvida.get(usuario) === nick.toLowerCase(), devendo = minhas.some((e) => !e.roblox);
       if (this.duvida.size > 2000) this.duvida.clear();
       this.duvida.set(usuario, nick.toLowerCase());
-      if (!repetiu && !devendo) { this.efeitos.push({ tipo: 'dica', nome: nome || usuario }); return null; }
+      if (!repetiu && !devendo) { if (nick.length > 4 || dicionarios === 3) this.efeitos.push({ tipo: 'dica', nome: nome || usuario }); return null; }
     }
     this.nicks.set(usuario, nick);
     if (minhas.length) { for (const e of minhas) if (e.roblox !== nick) { e.roblox = nick; e.skin = null; e.quando = this.agora(); } return minhas[0]; }
@@ -437,6 +453,7 @@ http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'image/png', 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=3600' }); return res.end(b);
     } catch { return json({ erro: 'imagem' }, 502); }
   }
+  if (url.pathname === '/api/nick') return json({ lido: lerNick(q('t').slice(0, 40)), dicionarios, palavras: DICIONARIO.size });
   if (url.pathname !== '/api/jogo') return json({ erro: 'nao encontrado' }, 404);
   const tiktok = q('tiktok').toLowerCase(), sala = q('sala');
   if (!/^[a-z0-9._]{2,30}$/.test(tiktok) || !/^[\w-]{1,60}$/.test(sala)) return json({ erro: 'dados' }, 400);

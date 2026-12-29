@@ -13,8 +13,8 @@
     "tiktok-live-connector": "^2.4.4"
   },
   "optionalDependencies": {
-    "dictionary-pt": "*",
-    "dictionary-es": "*",
-    "dictionary-en": "*"
+    "dictionary-pt": "^4.0.0",
+    "dictionary-es": "^4.0.0",
+    "dictionary-en": "^4.0.0"
   }
 }
