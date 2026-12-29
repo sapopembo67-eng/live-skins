@@ -106,14 +106,21 @@ class Fila {
 
 // ---------- Roblox ----------
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+// Respeita o limite do Roblox: se um endereço pede calma, ninguém insiste nele até passar o tempo.
+const calma = new Map();
 async function pedir(url, op = {}, tentativas = 3) {
+  const lugar = new URL(url).host;
   for (let i = 0; ; i++) {
+    let espera = 700 * (i + 1);
     try {
+      const falta = (calma.get(lugar) || 0) - Date.now();
+      if (falta > 6000) throw Object.assign(new Error(`${lugar} pediu calma por ${Math.ceil(falta / 1000)} s`), { fatal: true });
+      if (falta > 0) await esperar(falta);
       const r = await fetch(url, { ...op, signal: AbortSignal.timeout(9000), headers: { accept: 'application/json', ...(op.body ? { 'content-type': 'application/json' } : {}), ...op.headers } });
-      if (r.ok || op.cru) return op.cru ? r : await r.json();
-      if (r.status !== 429 && r.status < 500) throw Object.assign(new Error('Roblox ' + r.status), { fatal: true });
-      throw new Error('Roblox ' + r.status);
-    } catch (e) { if (e.fatal || i + 1 >= tentativas) throw e; await esperar(700 * (i + 1)); }
+      if (r.status === 429) { espera = Math.min(30, Number(r.headers.get('retry-after')) || 3 * (i + 1)) * 1000; calma.set(lugar, Date.now() + espera); }
+      if (r.ok || (op.cru && r.status !== 429)) return op.cru ? r : await r.json();
+      throw Object.assign(new Error(`${lugar} ${r.status}`), { fatal: r.status !== 429 && r.status < 500 });
+    } catch (e) { if (e.fatal || i + 1 >= tentativas) throw e.message.includes(lugar) ? e : new Error(`${lugar} ${e.name}`); await esperar(Math.min(espera, 5000)); }
   }
 }
 // Roupas e acessórios têm preço próprio. Corpo, cabeça e animações são vendidos em pacotes (veja buscarPacotes).
@@ -233,16 +240,28 @@ async function foto(url) {
   }
   return '';
 }
+const nicks = new Map(), ultimas = new Map();
 async function buscarSkin(nick) {
   const k = nick.toLowerCase(), g = skins.get(k);
   if (g && g.ate > Date.now()) return g.dados;
-  const dados = montarSkin(nick);
-  guardar(skins, k, { ate: Date.now() + 90e3, dados });
-  dados.catch(() => skins.delete(k));
+  const dados = montarSkin(nick).then((d) => { if (!d.erro) guardar(ultimas, k, d); return d; }, (e) => {
+    skins.delete(k); console.log('Roblox falhou:', nick, e.message);
+    // Melhor mostrar a última versão conhecida do que nada.
+    if (ultimas.has(k)) return ultimas.get(k);
+    throw e;
+  });
+  guardar(skins, k, { ate: Date.now() + 5 * 60e3, dados });
   return dados;
 }
-async function montarSkin(nick) {
+async function acharNick(nick) {
+  const k = nick.toLowerCase();
+  if (nicks.has(k)) return nicks.get(k);
   const u = (await pedir('https://users.roblox.com/v1/usernames/users', { method: 'POST', body: JSON.stringify({ usernames: [nick], excludeBannedUsers: true }) })).data?.[0];
+  if (u) guardar(nicks, k, { id: u.id, name: u.name });
+  return u;
+}
+async function montarSkin(nick) {
+  const u = await acharNick(nick);
   if (!u) return { erro: 'nick' };
   const T = 'https://thumbnails.roblox.com/v1/';
   const [av, corpo, rosto] = await Promise.all([
@@ -363,7 +382,7 @@ http.createServer(async (req, res) => {
   if (url.pathname === '/api/skin') {
     if (!/^\w{3,20}$/.test(q('nick'))) return json({ erro: 'nick' });
     if (++usos > 90) return json({ erro: 'cheio' }, 429);
-    try { return json(await buscarSkin(q('nick'))); } catch (e) { console.log('Roblox falhou:', q('nick'), e.message); return json({ erro: 'roblox' }); }
+    try { return json(await buscarSkin(q('nick'))); } catch (e) { return json({ erro: 'roblox', motivo: String(e.message).slice(0, 200) }); }
   }
   // Repassa imagens do Roblox para o desenho 3D poder ler os pixels.
   if (url.pathname === '/api/img') {
