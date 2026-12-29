@@ -100,29 +100,32 @@ for(const p of part){p.t+=dt;p.vy+=dt*.5;p.x+=p.vx*dt;p.y+=p.vy*dt;x.globalAlpha
 x.globalAlpha=1;x.globalCompositeOperation='source-over';if(ouro){x.globalCompositeOperation='soft-light';x.fillStyle='rgba(255,180,20,.85)';x.fillRect(-W,-H,W*3,H*3)}x.restore();requestAnimationFrame(quadro)}requestAnimationFrame(quadro);
 function clarao(c,f){$('cl').style.background=c;$('cl').animate([{opacity:f},{opacity:0}],{duration:500})}
 // ---- show
-let vez=0,atual=false,ocupado=false,fimEm=0,manuais=[],tela=0,alvo=0;
+let vez=0,atual=false,tipoAtual='',ocupado=false,fimEm=0,manuais=[],tela=0,alvo=0;
 setInterval(()=>{if(tela!=alvo){tela+=(alvo-tela)*.3;if(Math.abs(alvo-tela)<1)tela=alvo;$('tt').textContent=fmt(tela)+' ROBUX'}},33);
 function limpar(){zAlvo=1;eAlvo=0;ouro=0;$('ct').style.display=$('ti').style.display=$('es').style.display='none';$('it').style.display='';$('fi').style.visibility=atual?'visible':'hidden'}
 function titulo(a,b){$('t1').textContent=a;$('t2').textContent=b;$('ti').style.display='block'}
 let ta;function aviso(t){$('cm').textContent=t;clearTimeout(ta);ta=setTimeout(()=>$('cm').textContent='COMMENT YOUR ROBLOX USERNAME',3500)}
 const carregar=u=>new Promise((ok,no)=>{const i=new Image;i.onload=()=>ok(i);i.onerror=no;i.src=u;setTimeout(no,12000)});
 const skin=async n=>{const r=await fetch('/api/skin?nick='+encodeURIComponent(n));return r.json()};
-async function mostrar(e){const pago=e.tipo!='normal';let d=null,nick=e.roblox,padrao=false;
-try{if(nick)d=await skin(nick);if(!d||d.erro){if(nick)aviso(d.erro=='nick'?'Username not found: '+nick:'Roblox did not answer: '+nick);if(!pago)return;padrao=true;d=await skin('Roblox')}if(d.erro)return;var nova=imagem(await carregar('/api/img?u='+encodeURIComponent(d.corpo)))}catch{aviso('Could not load this skin');return}
-const m=++vez;atual=true;ocupado=true;limpar();$('it').replaceChildren();tela=alvo=0;$('tt').textContent='0 ROBUX';$('ul').textContent='';$('nm').textContent=e.nome;$('nk').textContent=padrao?'TIKTOK VIEWER':d.nick.toUpperCase();
+async function mostrar(e){const pago=e.tipo!='normal';let d=e.skin||null,nick=e.roblox,padrao=!!e.padrao;
+try{if(!d){aviso('Loading '+(nick||e.nome)+'...');for(let k=0;k<4;k++){try{d=await skin(nick||'Roblox')}catch{}if(d&&!d.semPreco&&d.erro!='roblox')break;await esp(2500)}if(!nick)padrao=true}
+if(!d||d.erro){aviso(d?.erro=='nick'?'Username not found: '+nick:'Roblox did not answer: '+(nick||''));return}
+// deixa tudo carregado antes de subir ao palco
+var nova=imagem(await carregar('/api/img?u='+encodeURIComponent(d.corpo)));await Promise.race([esp(2500),Promise.allSettled([d.rosto,...d.itens.map(o=>o.img)].filter(Boolean).map(carregar))])}catch{aviso('Could not load this skin');return}
+const m=++vez;atual=true;tipoAtual=e.tipo;ocupado=true;limpar();$('it').replaceChildren();tela=alvo=0;$('tt').textContent='0 ROBUX';$('ul').textContent='';$('nm').textContent=e.nome;$('nk').textContent=padrao?'TIKTOK VIEWER':d.nick.toUpperCase();
 $('ft').src=d.rosto||d.corpo;$('ft').style.borderColor=pago?'#ffc440':'#fff';
 if(e.tipo=='vip'){$('fi').style.visibility='hidden';titulo(e.nome,'VIP PRIORITY');eAlvo=1;zAlvo=1.12;nota(1400,.5,'triangle',.12,200);await esp(1500);if(m!=vez)return}
 const c=pago?'#ffc440':CORES[nc++%4];quebrar();boneco=nova;nasce=performance.now()/1000;raio(c);raio(c);faiscas(c,60);clarao(c,.6);tremor=1;estouro();
 if(e.tipo=='vip'){await esp(900);if(m!=vez)return;limpar()}
-fimEm=Date.now()+(pago?9000:7000);revelar(m,d,e).finally(()=>{if(m==vez)ocupado=false})}
+fimEm=Date.now()+(pago?9000:6000);revelar(m,d,e).finally(()=>{if(m==vez)ocupado=false})}
 const COL=[17,70,3,84];
-async function revelar(m,d,e){await esp(600);for(let k=0;d.semPreco&&k<6;k++){$('tt').textContent='CALCULATING...';$('ul').textContent='Getting prices from Roblox';await esp(3500);if(m!=vez)return;try{const n=await skin(e.roblox||'Roblox');if(!n.erro)d=n}catch{}if(m!=vez)return}if(!d.semPreco)$('tt').textContent='0 ROBUX';let s=0;for(const [i,o] of d.itens.entries()){if(m!=vez)return;s+=o.preco;alvo=s;const txt=o.situacao=='VENDA'?'⬡ '+fmt(o.preco):SITUACAO[o.situacao]||o.situacao;$('ul').textContent=o.nome+'  '+txt;
-if(i<16){const a=document.createElement('div');a.className='i'+(o.situacao=='VENDA'?' v':txt.length>9?' f':'');a.style.left=COL[i%4]+'%';a.style.top=(23+(i>>2)*15)+'%';if(o.img){const g=new Image;g.src=o.img;g.alt='';a.append(g)}a.append(txt);$('it').append(a)}nota(600+i*45,.1);await esp(300)}
-if(m!=vez)return;if(d.semPreco)$('tt').textContent='NO PRICE RIGHT NOW';$('ul').textContent=d.semPreco?'Roblox is busy, try again':d.itens.length?`TOTAL VALUE • ${d.itens.length} ${d.itens.length==1?'ITEM':'ITEMS'}`:'No items on this skin';faiscas('#ffc440',25);nota(880,.35,'triangle');await esp(1000);if(m!=vez)return;
+async function revelar(m,d,e){let s=0;for(const [i,o] of d.itens.entries()){s+=o.preco;if(i>=16)continue;const txt=o.situacao=='VENDA'?'⬡ '+fmt(o.preco):SITUACAO[o.situacao]||o.situacao;
+const a=document.createElement('div');a.className='i'+(o.situacao=='VENDA'?' v':txt.length>9?' f':'');a.style.left=COL[i%4]+'%';a.style.top=(23+(i>>2)*15)+'%';if(o.img){const g=new Image;g.src=o.img;g.alt='';a.append(g)}a.append(txt);$('it').append(a)}
+tela=alvo=s;$('tt').textContent=d.semPreco?'NO PRICE RIGHT NOW':fmt(s)+' ROBUX';$('ul').textContent=d.semPreco?'Roblox is busy, try again':d.itens.length?`TOTAL VALUE • ${d.itens.length} ${d.itens.length==1?'ITEM':'ITEMS'}`:'No items on this skin';faiscas('#ffc440',25);nota(880,.35,'triangle');await esp(e.tipo=='normal'||e.tipo=='rosa'?1500:3500);if(m!=vez)return;
 if(e.tipo=='vip'){zAlvo=1.55;$('it').style.display='none';$('ct').style.display='block';faiscas('#ffc440',40);for(let k=10;k;k--){$('cs').textContent=k+'s';await esp(1000);if(m!=vez)return}limpar()}
 else if(e.tipo=='capa'||e.tipo=='ouro'){const o=e.tipo=='ouro',q=$('es');$('it').style.display='none';$('fi').style.visibility='hidden';zAlvo=1.15;ouro=o;nasce=performance.now()/1000-.4;clarao('#fff',1);nota(1200,.2,'square',.06);q.className='t'+(o?' o':'');q.style.borderColor=o?'#ffc440':'#fff';q.replaceChildren();
 for(const [g,c,t] of [['h2','',o?'GOLDEN SNAP':'COVER STAR'],['div','n',e.nome],['div','v',d.semPreco?'':fmt(d.total)+(o?' ROBUX':' ROBUX LOOK')]]){const n=document.createElement(g);n.className=c;n.textContent=t;q.append(n)}q.style.display='flex';
-for(let k=0;k<6;k++){if(o)faiscas('#ffc440',35);await esp(1300);if(m!=vez)return}limpar()}else await esp(2500)}
+for(let k=0;k<6;k++){if(o)faiscas('#ffc440',35);await esp(1300);if(m!=vez)return}limpar()}}
 function expulsar(por){if(!atual)return;vez++;atual=ocupado=false;fimEm=0;limpar();$('it').replaceChildren();quebrar();clarao('#ff3c32',.6);tremor=1.5;estouro();if(por){titulo('KICKED!','by '+por);const m=vez;setTimeout(()=>{if(m==vez)$('ti').style.display='none'},1600)}}
 function testar(k){if(k=='kick'){$('pn').style.display='none';return expulsar('you')}const n=$('nk2').value.trim().replace(/^@/,'');if(!/^\w{3,20}$/.test(n)){$('nk2').focus();return}manuais.push({nome:n,roblox:n,tipo:k});$('pn').style.display='none'}
 // ---- ligação com a live
@@ -132,9 +135,9 @@ let trava;async function acordado(){try{trava=await navigator.wakeLock.request('
 document.addEventListener('pointerdown',()=>{ac=ac||new(window.AudioContext||webkitAudioContext)();ac.resume();if(!trava||trava.released)acordado()});
 $('go').onclick=()=>{tk=$('tk').value.trim().toLowerCase().replace(/^.*@/,'').replace(/[/?].*$/,'');if(!/^[a-z0-9._]{2,30}$/.test(tk)){$('tk').focus();return}mem.por('tiktok',tk);ligado=true;$('fl').textContent='Connecting...';$('pn').style.display='none'};
 ligarMusica(mem.ler('musica')!='0');$('mu').onclick=()=>ligarMusica(!musica);$('fe').onclick=()=>$('pn').style.display='none';$('eg').onclick=()=>$('pn').style.display=$('pn').style.display=='none'?'block':'none';
-(async()=>{for(;;){const livre=!atual||(!ocupado&&Date.now()>fimEm);let d=null;
-if(ligado)try{const r=await fetch(`/api/jogo?sala=${sala}&tiktok=${encodeURIComponent(tk)}&livre=${livre&&!manuais.length?1:0}`);d=await r.json();if(d.erro){$('fl').textContent='Server is full. Trying again...';d=null}else $('fl').textContent=d.conectado?'IN LINE: '+(d.fila+manuais.length):d.mensagem}catch{$('fl').textContent='No connection. Trying again...'}
+(async()=>{for(;;){const livre=!atual||(!ocupado&&Date.now()>fimEm),furar=!livre&&tipoAtual=='normal'&&!ocupado;let d=null;if(manuais.length>1)manuais.sort((a,b)=>(b.tipo!='normal')-(a.tipo!='normal'));
+if(ligado)try{const r=await fetch(`/api/jogo?sala=${sala}&tiktok=${encodeURIComponent(tk)}&livre=${manuais.length?0:livre?1:furar?2:0}`);d=await r.json();if(d.erro){$('fl').textContent='Server is full. Trying again...';d=null}else $('fl').textContent=d.conectado?'IN LINE: '+(d.fila+manuais.length):d.mensagem}catch{$('fl').textContent='No connection. Trying again...'}
 else $('fl').textContent=manuais.length?'IN LINE: '+manuais.length:'';
-for(const e of d?.efeitos||[])if(e.tipo=='kick'){expulsar(e.por);await esp(1200)}
-const p=d?.proximo||(livre&&manuais.shift());if(p)await mostrar(p);await esp(d||!ligado?800:2500)}})();
+for(const e of d?.efeitos||[])if(e.tipo=='kick'){expulsar(e.por);await esp(1200)}else if(e.tipo=='dica')aviso(e.nome+': comment @ + your username');else if(e.tipo=='naoachou')aviso('Username not found: '+e.nick);
+const p=d?.proximo||((livre||furar)&&manuais.shift());if(p)await mostrar(p);await esp(d||!ligado?800:2500)}})();
 </script></body></html>

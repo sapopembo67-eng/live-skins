@@ -26,35 +26,66 @@ const ACOES = {
   kick: { titulo: 'EXPULSAR', rank: 0 },
   nada: { titulo: 'Não faz nada', rank: 0 },
 };
-// Palavras comuns do chat que também são nicks válidos no Roblox.
-const COMUNS = new Set(('oii oie ola opa eai sim nao não vai top lol mds pfv eu quero meu minha skin nick roblox live bom boa dia noite tarde ' +
-  'linda lindo legal amei kkk obrigado obrigada valeu salve hello hey yes please pls rosa rose robux avalia avaliar vez agora proximo').split(' '));
-
-const normal = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-
+// Palavras comuns do chat: muitas também existem como conta no Roblox, por isso não podem virar skin sozinhas.
+const COMUNS = new Set((`oii oie ola opa eai iae sim nao nop vai top lol mds pfv pfvr eu tu ele ela nos quero queria meu minha seu sua skin skins nick roblox live bom boa dia noite tarde
+linda lindo legal amei amo kkk obrigado obrigada obg valeu vlw salve hello hey yes please pls plis rosa rose robux avalia avaliar avaliem vez agora proximo proxima oxe oxi calma calmo mano mana cara gente
+galera entendi entao tambem tbm porque pq como quando onde quem qual quanto custa caro barato rico pobre feio feia nossa caramba eita credo misericordia socorro ajuda demora demorou rapido espera esperando
+aqui ali isso esse essa este esta aquele nada tudo todo toda mais menos muito muita pouco cade parou travou bugou voltou chegou entrou saiu ganhei perdi manda mandei comenta comentei apareceu aparece cheguei
+fila pula pular chute vip capa estrela presente presentes moeda moedas musica som volume tela celular jogo jogar joga jogando irmao irma amigo amiga mae pai filho filha deus jesus brasil portugal
+certo errado serio verdade mentira doido doida louco louca maluco bonito bonita fofo fofa perfeito perfeita incrivel sensacional melhor pior primeiro primeira segundo ultimo ultima parabens tchau adeus beijo
+beijos abraco abracos saudade feliz triste raiva medo sono fome comida agua casa escola trabalho hoje ontem amanha sempre nunca talvez claro lógico beleza blz suave tranquilo firme partiu bora vamos vem
+hola gracias bueno buena bien mal porfa porfavor saludos amigos hermano jaja jajaja quiero mira dale vale nice cool wow omg bro bruh sis thanks thank you love cute good bad next skip line kick help what why
+who how when where okay okey later wait stop start game play player follow like share gift gifts free rich poor price name user username hacker noob pro admin owner teste testando test testing`)
+  .split(/\s+/).map(semAcento));
+function semAcento(t) { return String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
+const normal = semAcento;
+// Dicionários (português, espanhol e inglês), se a instalação conseguir baixar.
+const DICIONARIO = new Set();
+for (const nome of ['dictionary-pt', 'dictionary-es', 'dictionary-en']) import(nome).then((m) => {
+  const dic = Buffer.from(m.default?.dic || m.dic || '').toString('utf8');
+  for (const l of dic.split('\n')) { const p = l.split(/[/\t]/)[0].trim(); if (p.length > 2 && /^\p{L}+$/u.test(p)) DICIONARIO.add(semAcento(p)); }
+  console.log(nome, 'pronto,', DICIONARIO.size, 'palavras');
+}).catch(() => console.log(nome, 'indisponível'));
+const FINAIS = /(s|es|m|am|em|ar|er|ir|ou|eu|iu|ei|ndo|ado|ada|ido|ida|inho|inha|ing|ed)$/;
+function ehPalavra(p) {
+  p = semAcento(p);
+  if (COMUNS.has(p) || /^(k+|(ha|he|hi|ja|je|rs|hu)+[a-z]?)$/.test(p) || /(.)\1{2,}/.test(p)) return true;
+  if (DICIONARIO.has(p)) return true;
+  const raiz = p.replace(FINAIS, '');
+  return raiz !== p && raiz.length > 2 && ['', 'a', 'e', 'o', 'ar', 'er', 'ir'].some((f) => COMUNS.has(raiz + f) || DICIONARIO.has(raiz + f));
+}
+// Devolve { nick, certeza }. Sem certeza = só letras, pode ser uma palavra qualquer.
 function lerNick(texto) {
   let t = String(texto ?? '').trim();
-  const comando = t.match(/^!\s*(?:nick|skin)\s+(\S+)$/i);
-  if (comando) t = comando[1];
-  t = t.replace(/^@/, '');
-  if (!/^[A-Za-z0-9][A-Za-z0-9_]{1,18}[A-Za-z0-9]$/.test(t)) return null;
-  if ((t.match(/_/g) || []).length > 1) return null;
-  if (!comando && (COMUNS.has(t.toLowerCase()) || /^(k+|(ha)+h?|(rs)+|\d{1,3})$/i.test(t))) return null;
-  return t;
+  const marcado = /^[@!]/.test(t);
+  t = t.replace(/^!\s*(?:nick|skin|user)\s+/i, '').replace(/^[@!]\s*/, '');
+  if (!/^[A-Za-z0-9][A-Za-z0-9_]{1,18}[A-Za-z0-9]$/.test(t) || (t.match(/_/g) || []).length > 1 || !/[A-Za-z]/.test(t)) return null;
+  if (marcado) return { nick: t, certeza: true };
+  if (/^\d+(x|k|h|m|s|min|reais|robux|anos?)$/i.test(t)) return null;
+  // Número, traço de baixo ou maiúscula no meio são coisa de nick, não de palavra.
+  if (/[0-9_]/.test(t) || /[a-z][A-Z]/.test(t)) return { nick: t, certeza: true };
+  return t.length < 5 || ehPalavra(t) ? null : { nick: t, certeza: false };
 }
 
 class Fila {
   constructor(config, agora = () => Date.now()) {
     this.config = config; this.agora = agora;
     this.itens = []; this.efeitos = []; this.nicks = new Map(); this.ultimaVez = new Map();
-    this.combos = new Map(); this.recebidos = []; this.seq = 0; this.pausada = false;
+    this.combos = new Map(); this.duvida = new Map(); this.recebidos = []; this.seq = 0; this.pausada = false;
   }
   comentario(usuario, nome, texto) {
-    const nick = lerNick(texto);
-    if (!nick || !usuario) return null;
+    const lido = lerNick(texto);
+    if (!lido || !usuario) return null;
+    const { nick, certeza } = lido, minhas = this.itens.filter((e) => e.usuario === usuario);
+    if (!certeza && this.nicks.get(usuario) !== nick) {
+      // Só letras: vale quando a pessoa repete, ou quando mandou presente e está devendo o nick.
+      const repetiu = this.duvida.get(usuario) === nick.toLowerCase(), devendo = minhas.some((e) => !e.roblox);
+      if (this.duvida.size > 2000) this.duvida.clear();
+      this.duvida.set(usuario, nick.toLowerCase());
+      if (!repetiu && !devendo) { this.efeitos.push({ tipo: 'dica', nome: nome || usuario }); return null; }
+    }
     this.nicks.set(usuario, nick);
-    const minhas = this.itens.filter((e) => e.usuario === usuario);
-    if (minhas.length) { for (const e of minhas) e.roblox = nick; return minhas[0]; }
+    if (minhas.length) { for (const e of minhas) if (e.roblox !== nick) { e.roblox = nick; e.skin = null; e.quando = this.agora(); } return minhas[0]; }
     const antes = this.ultimaVez.get(usuario);
     if (antes && this.agora() - antes < this.config.esperaParaVoltarSegundos * 1000) return null;
     if (this.itens.length >= this.config.maximoNaFila) return null;
@@ -92,10 +123,16 @@ class Fila {
     if (gratis) { gratis.tipo = acao; gratis.rank = ACOES[acao].rank; this.ordenar(); return gratis; }
     return this.entrar(usuario, nome, this.nicks.get(usuario), acao);
   }
-  proximo() {
+  // Só entrega quem já está com a skin e os preços prontos. soPresente: só quem mandou presente.
+  proximo(soPresente = false) {
     if (this.pausada) return null;
-    // Quem mandou presente sem dizer o nick tem 20 s para comentar; depois entra com boneco padrão.
-    const i = this.itens.findIndex((e) => e.roblox || this.agora() - e.quando > 20000);
+    let i = -1;
+    for (const [n, e] of this.itens.entries()) {
+      if (soPresente && !e.rank) break;
+      const idade = this.agora() - e.quando;
+      if (e.skin || (e.roblox && idade > 40000)) { i = n; break; }
+      if (e.rank && e.roblox && idade < 12000) return null; // presente quase pronto: espera por ele
+    }
     if (i < 0) return null;
     const [e] = this.itens.splice(i, 1);
     this.ultimaVez.set(e.usuario, this.agora());
@@ -191,6 +228,8 @@ async function buscarPacotes(assets) {
       achados.push(melhor);
     }
   };
+  const um = (t) => assets.find((a) => t.has(tipo(a)));
+  await Promise.allSettled([um(MEMBROS), um(CABECA)].filter(Boolean).map((a) => pacotesDoItem(a.id)));
   await grupo(MEMBROS, /body/i);
   await grupo(CABECA, /head/i);
   await grupo(CABECA, /body/i);
@@ -353,22 +392,28 @@ class Sala {
 }
 setInterval(() => { for (const [k, s] of salas) if (Date.now() - s.visto > 600000) { s.fechar(); salas.delete(k); } }, 30000).unref();
 
-// Adianta os preços de quem está na fila, uma skin por vez e com calma, para não estourar o limite do Roblox.
-let adiantando = false;
-setInterval(async () => {
-  if (adiantando) return;
-  adiantando = true;
+// Prepara skin e preços de quem está na fila antes de subir ao palco, duas por vez para respeitar o limite do Roblox.
+let preparando = 0;
+async function preparar(fila, e) {
+  preparando++;
+  const semNick = !e.roblox, nick = e.roblox || 'Roblox';
   try {
-    const pronta = (n) => ultimas.has(n.toLowerCase()) && skins.has(n.toLowerCase());
-    for (const s of salas.values()) {
-      const e = s.fila.itens.slice(0, 12).find((x) => x.roblox && !pronta(x.roblox) && (x.tentativas || 0) < 6);
-      if (!e) continue;
-      e.tentativas = (e.tentativas || 0) + 1;
-      const d = await buscarSkin(e.roblox).catch(() => null);
-      if (d?.erro === 'nick') e.tentativas = 9;
-    }
-  } finally { adiantando = false; }
-}, 3000).unref();
+    const d = await buscarSkin(nick);
+    if ((e.roblox || 'Roblox') !== nick) return; // trocou de nick no meio
+    if (d.erro === 'nick') {
+      fila.efeitos.push({ tipo: 'naoachou', nick });
+      fila.nicks.delete(e.usuario);
+      if (e.rank) { e.roblox = null; e.quando = Date.now(); } else fila.itens = fila.itens.filter((x) => x !== e);
+    } else if (!d.semPreco) { e.skin = d; e.padrao = semNick; }
+  } catch {} finally { e.depois = Date.now() + 2500; e.indo = false; preparando--; }
+}
+setInterval(() => {
+  for (const s of salas.values()) for (const e of s.fila.itens.slice(0, 10)) {
+    if (preparando >= 2) return;
+    if (e.skin || e.indo || e.depois > Date.now() || (!e.roblox && Date.now() - e.quando < 20000)) continue;
+    e.indo = true; preparar(s.fila, e);
+  }
+}, 400).unref();
 
 // ---------- página e pedidos ----------
 let usos = 0; setInterval(() => { usos = 0; }, 60000).unref();
@@ -404,5 +449,5 @@ http.createServer(async (req, res) => {
   }
   s.visto = Date.now();
   const efeitos = s.fila.tirarEfeitos();
-  json({ efeitos, proximo: q('livre') === '1' && !efeitos.length ? s.fila.proximo() : null, fila: s.fila.itens.length, conectado: s.ok, mensagem: s.msg });
+  json({ efeitos, proximo: /[12]/.test(q('livre')) && !efeitos.some((e) => e.tipo === 'kick') ? s.fila.proximo(q('livre') === '2') : null, fila: s.fila.itens.length, conectado: s.ok, mensagem: s.msg });
 }).listen(porta, () => console.log('No ar na porta ' + porta));
